@@ -52,6 +52,7 @@ fn everything_comes_back() {
     assert_eq!(Saved::from_rows(s.load().unwrap()).unwrap(), x);
     assert_eq!(write(&mut s, &mut kept, &before), 2);
     assert_eq!(Saved::from_rows(s.load().unwrap()).unwrap(), before);
+    drop(s);
     std::fs::remove_file(f).unwrap();
 }
 
