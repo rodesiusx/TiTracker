@@ -93,10 +93,10 @@ button[aria-pressed="true"] { color: var(--main); box-shadow: inset 0 -2px var(-
 .row[aria-pressed="true"] { box-shadow: none; }
 
 /* navigation */
-nav { position: fixed; z-index: 2; inset: auto 0 0; background: var(--bg); display: grid; grid-template-columns: 1fr 1fr 4.5rem 1fr 1fr; align-items: center; justify-items: center; padding: .5rem .5rem calc(.75rem + env(safe-area-inset-bottom)); }
-nav a { white-space: nowrap; color: var(--soft); font-size: .9375rem; padding: 0 .25rem; justify-content: center; }
+nav { position: fixed; z-index: 2; inset: auto 0 0; background: var(--bg); display: grid; grid-template-columns: 1fr 1fr min(4.5rem, 19vw) 1fr 1fr; align-items: center; justify-items: center; padding: .5rem .5rem calc(.75rem + env(safe-area-inset-bottom)); }
+nav a { white-space: nowrap; color: var(--soft); font-size: min(.9375rem, 4.6vw); padding: 0 .25rem; justify-content: center; }
 nav a[aria-current] { color: var(--main); }
-.plus { width: 3.5rem; height: 3.5rem; border-radius: 50%; background: var(--main); display: grid; place-items: center; }
+.plus { width: min(3.5rem, 17vw); height: min(3.5rem, 17vw); border-radius: 50%; background: var(--main); display: grid; place-items: center; }
 .plus svg { width: 1.5rem; stroke: var(--on-main); stroke-width: 2; }
 
 /* switches */
@@ -131,7 +131,7 @@ dialog::backdrop { background: rgb(13 23 21 / .45); }
 .field { display: block; margin-top: .75rem; }
 .field span { display: block; font-size: .875rem; color: var(--soft); }
 .field input, .field select { width: 100%; min-height: 3rem; background: var(--bg); border: 0; border-bottom: 1px solid var(--soft); border-radius: 0; }
-.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0 1.25rem; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr)); gap: 0 1.25rem; }
 .tabs { justify-content: space-between; gap: 0 1rem; }
 .quick { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-top: .5rem; }
 .chosen { border-bottom: 1px solid var(--soft); margin-top: .5rem; }
@@ -142,7 +142,7 @@ dialog::backdrop { background: rgb(13 23 21 / .45); }
 .toast p { background: var(--text); color: var(--bg); padding: 0 1.25rem; min-height: 3rem; border-radius: 1.5rem; display: flex; align-items: center; gap: .75rem; pointer-events: auto; max-width: calc(100vw - 2rem); }
 .toast .text { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 
-.edit input { min-height: 3rem; min-width: 0; width: 100%; background: none; border: 0; }
+.edit input { min-height: 3rem; min-width: 0; width: 100%; background: none; border: 0; border-bottom: 1px solid var(--thin); border-radius: 0; }
 .next { margin-top: 1.5rem; }
 
 /* computer */
