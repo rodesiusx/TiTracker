@@ -14,6 +14,8 @@ struct App {
     ws: WebSocket<TcpStream>,
     n: u64,
     density: Option<f64>,
+    /// Where the page starts on the screen of the phone.
+    top: f64,
     folder: String,
     shots: u32,
 }
@@ -34,6 +36,14 @@ fn page(port: &str) -> Option<String> {
     page["webSocketDebuggerUrl"].as_str().map(String::from)
 }
 
+/// From a line such as `RustWebView{5e1 VFEDHVC.. 0,128-1080,2337 #1}`.
+fn top(views: &str) -> f64 {
+    let bounds = views.split("RustWebView{").nth(1).and_then(|v| v.split('}').next()).and_then(|v| v.split(' ').find(|w| w.contains('-') && w.contains(',')));
+    let y = bounds.and_then(|b| b.split(['-', ',']).nth(1)).and_then(|y| y.parse().ok()).expect("the place of the page on the screen");
+    println!("the page starts at {y}");
+    y
+}
+
 impl App {
     fn connect(port: &str, folder: &str) -> App {
         let start = Instant::now();
@@ -41,13 +51,17 @@ impl App {
             if let Some(u) = page(port) {
                 break u;
             }
-            assert!(start.elapsed() < Duration::from_secs(120), "the app did not open");
+            if start.elapsed() > Duration::from_secs(60) {
+                picture(&format!("{folder}/00-not-open.png"), env::var("ANDROID").is_ok());
+                panic!("the page did not answer");
+            }
             sleep(Duration::from_millis(500));
         };
         let s = TcpStream::connect(format!("127.0.0.1:{port}")).expect("port");
         let (ws, _) = tungstenite::client(url.replace("localhost", "127.0.0.1"), s).expect("web socket");
         let density = env::var("ANDROID").ok().map(|d| d.trim().parse::<f64>().expect("density") / 160.0);
-        App { ws, n: 0, density, folder: folder.into(), shots: 0 }
+        let top = if density.is_some() { top(&String::from_utf8_lossy(&adb(&["shell", "dumpsys", "activity", "top"]))) } else { 0.0 };
+        App { ws, n: 0, density, top, folder: folder.into(), shots: 0 }
     }
 
     fn ask(&mut self, method: &str, params: Value) -> Result<Value, String> {
@@ -106,7 +120,7 @@ impl App {
         sleep(Duration::from_millis(900));
         let (x, y) = self.wait(xpath);
         match self.density {
-            Some(d) => drop(adb(&["shell", "input", "tap", &(x * d).round().to_string(), &(y * d).round().to_string()])),
+            Some(d) => drop(adb(&["shell", "input", "tap", &(x * d).round().to_string(), &(y * d + self.top).round().to_string()])),
             None => for kind in ["mousePressed", "mouseReleased"] {
                 self.ask("Input.dispatchMouseEvent", json!({ "type": kind, "x": x, "y": y, "button": "left", "clickCount": 1 })).expect("click");
             },
@@ -129,15 +143,19 @@ impl App {
         self.shots += 1;
         let file = format!("{}/{:02}-{name}.png", self.folder, self.shots);
         sleep(Duration::from_millis(1200));
-        if self.density.is_some() {
-            std::fs::write(&file, adb(&["exec-out", "screencap", "-p"])).expect("picture");
-        } else if cfg!(windows) {
-            let script = format!(
-                "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; \
-                 $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('{file}')"
-            );
-            assert!(Command::new("powershell").args(["-NoProfile", "-Command", &script]).status().expect("powershell").success(), "picture");
-        }
+        picture(&file, self.density.is_some());
+    }
+}
+
+fn picture(file: &str, android: bool) {
+    if android {
+        std::fs::write(file, adb(&["exec-out", "screencap", "-p"])).expect("picture");
+    } else if cfg!(windows) {
+        let script = format!(
+            "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; \
+             $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('{file}')"
+        );
+        assert!(Command::new("powershell").args(["-NoProfile", "-Command", &script]).status().expect("powershell").success(), "picture");
     }
 }
 
