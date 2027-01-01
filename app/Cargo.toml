@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["money", "ui"]
+members = ["money", "store", "ui", "shell", "probe"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,0 +1,203 @@
+//! Uses the real app the way a person does, and checks what it shows. For tests only, never shipped.
+//!
+//! probe first <port> <folder>   a new app: agree, type cash, add one expense in Arabic with numbers
+//! probe again <port> <folder>   after a restart: all of it must still be there
+//!
+//! Finger and keyboard go through adb when ANDROID is set to the density of the screen.
+use serde_json::{Value, json};
+use std::{env, io::{Read, Write}, net::TcpStream, process::Command, thread::sleep, time::{Duration, Instant}};
+use tungstenite::{Message, WebSocket};
+
+const NAME: &str = "قهوة 2 مع Sara 15";
+
+struct App {
+    ws: WebSocket<TcpStream>,
+    n: u64,
+    density: Option<f64>,
+    folder: String,
+    shots: u32,
+}
+
+fn adb(args: &[&str]) -> Vec<u8> {
+    Command::new("adb").args(args).output().expect("adb").stdout
+}
+
+fn page(port: &str) -> Option<String> {
+    let mut s = TcpStream::connect(format!("127.0.0.1:{port}")).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    write!(s, "GET /json HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n").ok()?;
+    let mut text = Vec::new();
+    let _ = s.read_to_end(&mut text);
+    let text = String::from_utf8_lossy(&text);
+    let list: Value = serde_json::from_str(&text[text.find('[')?..=text.rfind(']')?]).ok()?;
+    let page = list.as_array()?.iter().find(|p| p["type"] == "page")?;
+    page["webSocketDebuggerUrl"].as_str().map(String::from)
+}
+
+impl App {
+    fn connect(port: &str, folder: &str) -> App {
+        let start = Instant::now();
+        let url = loop {
+            if let Some(u) = page(port) {
+                break u;
+            }
+            assert!(start.elapsed() < Duration::from_secs(120), "the app did not open");
+            sleep(Duration::from_millis(500));
+        };
+        let s = TcpStream::connect(format!("127.0.0.1:{port}")).expect("port");
+        let (ws, _) = tungstenite::client(url.replace("localhost", "127.0.0.1"), s).expect("web socket");
+        let density = env::var("ANDROID").ok().map(|d| d.trim().parse::<f64>().expect("density") / 160.0);
+        App { ws, n: 0, density, folder: folder.into(), shots: 0 }
+    }
+
+    fn ask(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.n += 1;
+        self.ws.send(Message::text(json!({ "id": self.n, "method": method, "params": params }).to_string())).map_err(|e| e.to_string())?;
+        loop {
+            let Message::Text(t) = self.ws.read().map_err(|e| e.to_string())? else { continue };
+            let v: Value = serde_json::from_str(&t).map_err(|e| e.to_string())?;
+            if v["id"] == self.n {
+                return if v["error"].is_null() { Ok(v["result"].clone()) } else { Err(v["error"].to_string()) };
+            }
+        }
+    }
+
+    /// The middle of the first visible match.
+    fn place(&mut self, xpath: &str) -> Result<(f64, f64), String> {
+        self.ask("DOM.getDocument", json!({ "depth": 0 }))?;
+        let found = self.ask("DOM.performSearch", json!({ "query": xpath }))?;
+        let count = found["resultCount"].as_u64().unwrap_or(0);
+        if count == 0 {
+            return Err("nothing found".into());
+        }
+        let nodes = self.ask("DOM.getSearchResults", json!({ "searchId": found["searchId"], "fromIndex": 0, "toIndex": count }))?;
+        for id in nodes["nodeIds"].as_array().into_iter().flatten() {
+            let _ = self.ask("DOM.scrollIntoViewIfNeeded", json!({ "nodeId": id }));
+            if let Ok(b) = self.ask("DOM.getBoxModel", json!({ "nodeId": id })) {
+                let at = |i: usize| b["model"]["border"][i].as_f64().unwrap_or(0.0);
+                return Ok(((at(0) + at(4)) / 2.0, (at(1) + at(5)) / 2.0));
+            }
+        }
+        Err("found, but not visible".into())
+    }
+
+    fn wait(&mut self, xpath: &str) -> (f64, f64) {
+        let start = Instant::now();
+        loop {
+            match self.place(xpath) {
+                Ok(p) => return p,
+                Err(e) if start.elapsed() > Duration::from_secs(30) => {
+                    self.shot("failed");
+                    panic!("{xpath}: {e}");
+                }
+                Err(_) => sleep(Duration::from_millis(200)),
+            }
+        }
+    }
+
+    fn see(&mut self, xpath: &str) {
+        self.wait(xpath);
+        println!("ok   {xpath}");
+    }
+
+    fn touch(&mut self, xpath: &str) {
+        self.wait(xpath);
+        // Let a sheet or the keyboard finish moving.
+        sleep(Duration::from_millis(900));
+        let (x, y) = self.wait(xpath);
+        match self.density {
+            Some(d) => drop(adb(&["shell", "input", "tap", &(x * d).round().to_string(), &(y * d).round().to_string()])),
+            None => for kind in ["mousePressed", "mouseReleased"] {
+                self.ask("Input.dispatchMouseEvent", json!({ "type": kind, "x": x, "y": y, "button": "left", "clickCount": 1 })).expect("click");
+            },
+        }
+        println!("ok   touched {xpath}");
+        sleep(Duration::from_millis(700));
+    }
+
+    fn write(&mut self, text: &str) {
+        if self.density.is_some() && text.is_ascii() {
+            adb(&["shell", "input", "text", text]);
+        } else {
+            self.ask("Input.insertText", json!({ "text": text })).expect("text");
+        }
+        sleep(Duration::from_millis(500));
+    }
+
+    /// A picture of the whole screen, not only of the page.
+    fn shot(&mut self, name: &str) {
+        self.shots += 1;
+        let file = format!("{}/{:02}-{name}.png", self.folder, self.shots);
+        sleep(Duration::from_millis(1200));
+        if self.density.is_some() {
+            std::fs::write(&file, adb(&["exec-out", "screencap", "-p"])).expect("picture");
+        } else if cfg!(windows) {
+            let script = format!(
+                "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; \
+                 $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('{file}')"
+            );
+            assert!(Command::new("powershell").args(["-NoProfile", "-Command", &script]).status().expect("powershell").success(), "picture");
+        }
+    }
+}
+
+fn button(text: &str) -> String {
+    format!("//button[normalize-space()='{text}']")
+}
+fn has(text: &str) -> String {
+    format!("//body//*[contains(normalize-space(text()),'{text}')]")
+}
+
+fn main() {
+    let a: Vec<String> = env::args().collect();
+    let [_, step, port, folder] = a.as_slice() else { panic!("probe first|again <port> <folder>") };
+    std::fs::create_dir_all(folder).expect("folder");
+    let mut app = App::connect(port, folder);
+    app.ask("DOM.enable", json!({})).expect("DOM");
+    let row = format!("//main//*[contains(text(),'{NAME}')]");
+    if step == "first" {
+        app.see(&has("Before you start"));
+        app.shot("agreement");
+        app.touch("//input[@type='checkbox']");
+        app.touch(&button("Continue"));
+        app.see("//canvas");
+        app.touch(&button("Type how much cash you have"));
+        app.touch("//dialog//input[@inputmode='decimal']");
+        app.write("3000");
+        app.shot("cash");
+        app.touch("//dialog//button[contains(@class,'main')]");
+        app.see(&has("left until"));
+        app.see(&has("Grey petals are days that have not come yet."));
+        app.shot("rose");
+        app.touch(&button("Close"));
+        app.touch(&button("Add expense"));
+        app.touch("//dialog//input[@class='amount']");
+        app.write("47");
+        app.touch("//dialog//input[@list='names']");
+        app.write(NAME);
+        app.shot("typing");
+        app.touch("//dialog//button[normalize-space()='Save']");
+        app.see(&row);
+        app.shot("saved");
+        if app.density.is_some() {
+            app.touch(&button("Add expense"));
+            app.see("//dialog//input[@class='amount']");
+            // The first Back closes the keyboard, the next one the sheet, and the app stays.
+            for _ in 0..2 {
+                adb(&["shell", "input", "keyevent", "4"]);
+                sleep(Duration::from_millis(900));
+            }
+            assert!(app.place("//dialog//input[@class='amount']").is_err(), "Back did not close the sheet");
+            app.see(&button("Add expense"));
+        }
+    } else {
+        app.see(&row);
+        app.see(&has("left until"));
+        app.see("//canvas");
+        for once in ["Before you start", "Each petal is one day"] {
+            assert!(app.place(&has(once)).is_err(), "{once}: came back");
+        }
+        app.shot("after-restart");
+    }
+    println!("all good: {step}");
+}

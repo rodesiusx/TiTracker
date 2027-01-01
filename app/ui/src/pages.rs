@@ -143,6 +143,12 @@ pub fn agreement_text() -> AnyView {
     w::AGREEMENT.map(|t| view! { <p>{t}</p> }).collect_view().into_any()
 }
 
+/// The file did not open. Nothing else shows, so nothing can be written over it.
+#[component]
+pub fn NotOpen(why: String) -> impl IntoView {
+    view! { <main class="agreement"><h1>{w::NOT_OPEN}</h1><p>{w::NOT_OPEN_MORE}</p><p class="sub">{why}</p></main> }
+}
+
 #[component]
 pub fn Agreement() -> impl IntoView {
     let app = app();
@@ -152,7 +158,7 @@ pub fn Agreement() -> impl IntoView {
             <h1>{w::BEFORE}</h1>
             {agreement_text()}
             <label class="tick"><input type="checkbox" on:change=move |e| read.set(event_target_checked(&e))/>{w::AGREE}</label>
-            <button class="main full" disabled=move || !read.get() on:click=move |_| if read.get_untracked() { app.agree() }>{w::CONTINUE}</button>
+            <button class="main full" disabled=move || !read.get() on:click=move |_| if read.get_untracked() { app.agreed.set(Some(crate::device::today())) }>{w::CONTINUE}</button>
         </main>
     }
 }
@@ -192,7 +198,7 @@ fn Today() -> impl IntoView {
             }.into_any()
         };
         view! {
-            {(!app.knows_rose.get()).then(|| view! { <div class="tip"><p>{w::ROSE}</p><button class="text" on:click=move |_| app.close_rose_help()>{w::CLOSE}</button></div> })}
+            {(!app.knows_rose.get()).then(|| view! { <div class="tip"><p>{w::ROSE}</p><button class="text" on:click=move |_| app.knows_rose.set(true)>{w::CLOSE}</button></div> })}
             {line}
             {question()}
             {wide(w::ADD_EXPENSE, Sheet::Entry(Draft::default()))}
@@ -438,7 +444,7 @@ fn More() -> impl IntoView {
                 {move || Extra::ALL.into_iter().filter(|e| app.has(e.0)).map(|(_, path, (name, _))| row(name, path)).collect_view()}
                 {row(w::EXTRAS, "extras")}
                 {row(w::SETTINGS, "settings")}
-                {row(w::EXAMPLES, "examples")}
+                {app.sample.get_untracked().map(|_| row(w::EXAMPLES, "examples"))}
             </div>
         </div>
     }
@@ -641,7 +647,7 @@ fn Examples() -> impl IntoView {
     view! {
         <p class="hint">{w::EXAMPLES_ARE}</p>
         {Sample::ALL.map(|(s, _, name)| view! {
-            <button class="row" aria-pressed=move || (app.sample.get() == s).to_string() on:click=move |_| app.load(s)><span class="what"><span class="name">{name}</span></span></button>
+            <button class="row" aria-pressed=move || (app.sample.get() == Some(s)).to_string() on:click=move |_| app.load(s)><span class="what"><span class="name">{name}</span></span></button>
         }).collect_view()}
     }
 }

@@ -1,0 +1,9 @@
+[package]
+name = "store"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+money = { path = "../money" }
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde_json = "1"

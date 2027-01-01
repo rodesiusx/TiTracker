@@ -1,7 +1,9 @@
 //! What the whole app shares: the book, the chosen day, the open page and sheet.
+use crate::device;
 use crate::sample::{self, Sample};
 use crate::words as w;
 use leptos::prelude::*;
+use money::saved::{Device, Quick, Row, Saved, Settings};
 use money::*;
 use wasm_bindgen::{JsCast, JsValue};
 
@@ -31,6 +33,9 @@ pub enum Extra {
     Forecast,
 }
 impl Extra {
+    pub fn id(self) -> &'static str {
+        Extra::ALL.iter().find(|e| e.0 == self).map_or("", |e| e.1)
+    }
     pub const ALL: [(Extra, &'static str, (&'static str, &'static str)); 5] = [
         (Extra::Saving, "saving", w::SAVING), (Extra::Investing, "investing", w::INVESTING), (Extra::Goals, "goals", w::GOALS),
         (Extra::Budgets, "budgets", w::BUDGETS), (Extra::Forecast, "end-of-month", w::FORECAST),
@@ -84,13 +89,6 @@ pub struct Draft {
     pub date: Option<Day>,
 }
 
-#[derive(Clone, PartialEq)]
-pub struct Quick {
-    pub name: String,
-    pub amount: Cents,
-    pub category: String,
-}
-
 #[derive(Clone)]
 pub struct Toast {
     pub text: String,
@@ -99,7 +97,8 @@ pub struct Toast {
 
 #[derive(Clone, Copy)]
 pub struct App {
-    pub sample: RwSignal<Sample>,
+    /// The example shown in the preview. `None` in the app itself.
+    pub sample: RwSignal<Option<Sample>>,
     /// Everything the user typed.
     pub book: RwSignal<Book>,
     /// The same book with the percentages at 0 when Saving or Investing is off. The screens read this one.
@@ -123,23 +122,37 @@ pub struct App {
     /// Goes up when the size or the colours change, so the roses draw again.
     pub look: RwSignal<u32>,
     pub opened: StoredValue<bool>,
-    ids: StoredValue<u32>,
+    /// The rows of the file, as last written.
+    kept: StoredValue<Vec<Row>>,
+    writing: StoredValue<bool>,
     toasts: StoredValue<u32>,
 }
 
-const AGREED: &str = "ttracker.agreement.1";
-const KNOWS_ROSE: &str = "ttracker.rose";
-
-fn storage() -> Option<web_sys::Storage> {
-    window().local_storage().ok().flatten()
-}
-
 impl App {
-    pub fn new() -> App {
+    /// The preview, with examples. Nothing is kept.
+    pub fn preview() -> App {
         let search = window().location().search().unwrap_or_default();
         let s = Sample::named(search.split("sample=").nth(1).unwrap_or("").split('&').next().unwrap_or(""));
         let (book, today) = sample::book(s);
-        let (book, today, extras) = (RwSignal::new(book), RwSignal::new(today), RwSignal::new(s.extras()));
+        let mut saved = Saved { book, ..Saved::default() };
+        saved.settings.extras = s.extras().iter().map(|e| e.id().to_string()).collect();
+        App::new(Some(s), saved, today, vec![])
+    }
+
+    /// The app itself, with the rows of its file.
+    pub fn from_file(rows: Vec<Row>, saved: Saved) -> App {
+        let app = App::new(None, saved, device::today(), rows);
+        Effect::new(move |_| {
+            app.saved();
+            app.write();
+        });
+        app
+    }
+
+    fn new(sample: Option<Sample>, saved: Saved, today: Day, kept: Vec<Row>) -> App {
+        let Saved { book, settings, device } = saved;
+        let extras: Vec<Extra> = Extra::ALL.iter().filter(|e| settings.extras.iter().any(|x| x == e.1)).map(|e| e.0).collect();
+        let (book, today, extras) = (RwSignal::new(book), RwSignal::new(today), RwSignal::new(extras));
         let view = Memo::new(move |_| {
             let (mut b, on) = (book.get(), extras.get());
             for r in &mut b.rates {
@@ -148,31 +161,76 @@ impl App {
             }
             b
         });
-        let quick = [("Coffee", 20, "food"), ("Lunch", 50, "food"), ("Taxi", 15, "transport"), ("Groceries", 100, "food")]
-            .map(|(n, a, c)| Quick { name: n.into(), amount: a * 100, category: c.into() });
         App {
-            sample: RwSignal::new(s), book, view, extras, today,
+            sample: RwSignal::new(sample), book, view, extras, today,
             day: RwSignal::new(today.get_untracked()),
             now: Memo::new(move |_| view.with(|b| b.day(today.get()))),
             page: RwSignal::new(Page::parse(&window().location().hash().unwrap_or_default())),
             sheet: RwSignal::new(None),
             toast: RwSignal::new(None),
-            agreed: RwSignal::new(storage().and_then(|s| s.get_item(AGREED).ok().flatten()).and_then(|d| Day::parse(&d))),
+            agreed: RwSignal::new(device.agreed),
             asked_unusual: RwSignal::new(false),
             not_now: RwSignal::new(false),
-            knows_rose: RwSignal::new(storage().and_then(|s| s.get_item(KNOWS_ROSE).ok().flatten()).is_some()),
-            quick: RwSignal::new(quick.into()),
-            reminder: RwSignal::new(1),
+            knows_rose: RwSignal::new(device.knows_rose),
+            quick: RwSignal::new(settings.quick),
+            reminder: RwSignal::new(settings.reminder),
             look: RwSignal::new(0),
             opened: StoredValue::new(false),
-            ids: StoredValue::new(0),
+            kept: StoredValue::new(kept),
+            writing: StoredValue::new(false),
             toasts: StoredValue::new(0),
         }
     }
 
+    fn saved(self) -> Saved {
+        Saved {
+            book: self.book.get(),
+            settings: Settings { extras: self.extras.get().iter().map(|e| e.id().to_string()).collect(), reminder: self.reminder.get(), quick: self.quick.get() },
+            device: Device { agreed: self.agreed.get(), knows_rose: self.knows_rose.get() },
+        }
+    }
+
+    /// Writes one state at a time, until the file holds the last one.
+    fn write(self) {
+        if self.writing.get_value() {
+            return;
+        }
+        self.writing.set_value(true);
+        leptos::task::spawn_local(async move {
+            loop {
+                let (before, after) = (self.kept.get_value(), untrack(|| self.saved()).rows());
+                if before == after {
+                    break;
+                }
+                if let Err(e) = device::save(&before, &after).await {
+                    self.say(&w::not_saved(&e), None);
+                    break;
+                }
+                self.kept.set_value(after);
+            }
+            self.writing.set_value(false);
+        });
+    }
+
+    /// Moves to the new day by itself. Examples stay on their own day.
+    pub fn check_day(self) {
+        let (old, new) = (self.today.get_untracked(), device::today());
+        if old == new || !self.sample.get_untracked().is_none_or(|s| s == Sample::Now) {
+            return;
+        }
+        if self.day.get_untracked() == old {
+            self.day.set(new);
+        }
+        self.today.set(new);
+        if old.period(1) != new.period(1) {
+            self.asked_unusual.set(false);
+        }
+        self.not_now.set(false);
+    }
+
     pub fn load(self, s: Sample) {
         let (book, today) = sample::book(s);
-        self.sample.set(s);
+        self.sample.set(Some(s));
         self.toast.set(None);
         self.asked_unusual.set(false);
         self.not_now.set(false);
@@ -183,32 +241,11 @@ impl App {
         self.go("");
     }
 
-    pub fn agree(self) {
-        let today = js_sys::Date::new_0();
-        let day = Day::new(today.get_full_year() as i32, today.get_month() + 1, today.get_date());
-        if let Some(s) = storage() {
-            let _ = s.set_item(AGREED, &day.to_string());
-        }
-        self.agreed.set(Some(day));
-    }
-
-    pub fn close_rose_help(self) {
-        if let Some(s) = storage() {
-            let _ = s.set_item(KNOWS_ROSE, "1");
-        }
-        self.knows_rose.set(true);
-    }
-
     pub fn has(self, e: Extra) -> bool {
         self.extras.with(|x| x.contains(&e))
     }
     pub fn switch(self, e: Extra) {
         self.extras.update(|x| if x.contains(&e) { x.retain(|y| *y != e) } else { x.push(e) });
-    }
-
-    pub fn new_id(self) -> String {
-        self.ids.update_value(|n| *n += 1);
-        format!("n{}", self.ids.get_value())
     }
 
     pub fn go(self, path: &str) {
@@ -246,7 +283,7 @@ impl App {
 
     /// Answers a planned item. Adding uses the due date, not today.
     pub fn answer(self, o: &Occurrence, amount: Option<Cents>) {
-        let (id, on, o) = (self.new_id(), self.today.get_untracked(), o.clone());
+        let (id, on, o) = (device::new_id(), self.today.get_untracked(), o.clone());
         self.change(if amount.is_some() { w::ADDED } else { w::NOT_ADDED }, |b| {
             if let Some(amount) = amount {
                 let kind = if o.income { Kind::Income } else { Kind::Expense };

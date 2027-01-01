@@ -89,7 +89,7 @@ pub const ADD_EXPENSE: &str = "Add expense";
 pub const FIRST_EXPENSE: &str = "Add your first expense";
 pub const TYPE_CASH: &str = "Type how much cash you have";
 pub const BACK_TO_TODAY: &str = "Back to today";
-pub const ROSE: &str = "Each petal is one day. A long petal means you spent little that day.";
+pub const ROSE: &str = "Each petal is one day. A long petal means you spent little that day. Grey petals are days that have not come yet.";
 pub const DAYS_OF_MONTH: &str = "Days of the month";
 pub const NOTHING_TODAY: &str = "Nothing today yet.";
 pub const NOTHING_THAT_DAY: &str = "Nothing on this day.";
@@ -222,6 +222,14 @@ pub const NEED_0_100: &str = "Type a whole number from 0 to 100.";
 pub const AT_MOST_100: &str = "Saving and investing together can be 100 at most.";
 pub const GOAL_ELSEWHERE: &str = "This goal is in another account.";
 pub const GOALS_HOLD_MORE: &str = "Your goals hold more than that account would have. Choose the goal this money comes from.";
+
+// ---- the file ----
+
+pub fn not_saved(why: &str) -> String {
+    format!("This was not saved. {why}")
+}
+pub const NOT_OPEN: &str = "Your data did not open";
+pub const NOT_OPEN_MORE: &str = "Nothing was changed or deleted. Close the app and open it again.";
 
 // ---- bills ----
 

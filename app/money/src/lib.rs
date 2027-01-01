@@ -3,6 +3,7 @@ mod book;
 mod day;
 mod rose;
 mod rules;
+pub mod saved;
 mod text;
 
 pub use book::*;

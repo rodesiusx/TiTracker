@@ -1,4 +1,5 @@
 mod app;
+mod device;
 mod pages;
 mod rose;
 mod sample;
@@ -10,14 +11,26 @@ use leptos::{ev, prelude::*};
 
 fn main() {
     console_error_panic_hook::set_once();
-    leptos::mount::mount_to_body(Root);
+    if !device::is_app() {
+        return leptos::mount::mount_to_body(|| view! { <Root app=App::preview()/> });
+    }
+    // Leptos is not started yet, so this cannot be its own spawn_local.
+    wasm_bindgen_futures::spawn_local(async {
+        match device::load().await {
+            Ok((rows, saved)) => leptos::mount::mount_to_body(move || view! { <Root app=App::from_file(rows, saved)/> }),
+            Err(why) => leptos::mount::mount_to_body(move || view! { <pages::NotOpen why/> }),
+        }
+    });
 }
 
 #[component]
-fn Root() -> impl IntoView {
-    let app = App::new();
+fn Root(app: App) -> impl IntoView {
     provide_context(app);
     rose::watch_look(app.look);
+    // The day changes at midnight, and may have changed while the app was away.
+    let _ = window_event_listener(ev::focus, move |_| app.check_day());
+    let _ = window_event_listener(ev::visibilitychange, move |_| app.check_day());
+    set_interval(move || app.check_day(), std::time::Duration::from_secs(10));
 
     let _ = window_event_listener(ev::hashchange, move |_| {
         app.page.set(Page::parse(&window().location().hash().unwrap_or_default()));

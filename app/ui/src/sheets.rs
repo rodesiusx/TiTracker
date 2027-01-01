@@ -1,9 +1,11 @@
 //! The sheets that open over a page: add an entry, a planned item, a goal, and so on.
-use crate::app::{App, Draft, Extra, Quick, Sheet, app};
+use crate::app::{App, Draft, Extra, Sheet, app};
+use crate::device::new_id;
 use crate::pages::agreement_text;
 use crate::words as w;
 use leptos::html::Dialog;
 use leptos::prelude::*;
+use money::saved::Quick;
 use money::*;
 use wasm_bindgen::JsCast;
 
@@ -269,7 +271,7 @@ fn EntryForm(draft: Draft, title: RwSignal<&'static str>) -> impl IntoView {
             if !matches!(t, Tab::Expense | Tab::Income) || editing.is_some() {
                 return Err(w::NEED_PAST_DATE);
             }
-            let id = app.new_id();
+            let id = new_id();
             app.close();
             app.change(w::WILL_ASK, |b| b.rules.push(Rule {
                 id, income, name: text, amount: cents, account: from, category: cat, unit: None, every: 1, start: day, end: None, counts: income && counts.get_untracked(), made_on: today,
@@ -294,14 +296,14 @@ fn EntryForm(draft: Draft, title: RwSignal<&'static str>) -> impl IntoView {
             match b.people.iter().find(|p| p.name.to_lowercase() == n.to_lowercase()) {
                 Some(p) => person = Some((p.id.clone(), due)),
                 None => {
-                    let id = app.new_id();
+                    let id = new_id();
                     new_person = Some(Person { id: id.clone(), name: n, due });
                     person = Some((id, due));
                 }
             }
         }
         let e = Entry {
-            id: editing.as_ref().map_or_else(|| app.new_id(), |e| e.id.clone()),
+            id: editing.as_ref().map_or_else(new_id, |e| e.id.clone()),
             kind, amount: cents, date: day, account: from,
             to: (kind == Kind::Move).then_some(into),
             category: cat, name: if kind.is_debt() || kind == Kind::Move { String::new() } else { text },
@@ -460,7 +462,7 @@ fn PlannedForm(item: Option<Occurrence>) -> impl IntoView {
         let start = Day::parse(&start.get_untracked()).filter(|d| *d >= Day::new(2000, 1, 1)).ok_or(w::NEED_DATE)?;
         let every = every.get_untracked().parse::<u32>().ok().filter(|n| (1..=99).contains(n)).ok_or(w::NEED_1_99)?;
         let new = Rule {
-            id: rule.as_ref().map_or_else(|| app.new_id(), |r| r.id.clone()),
+            id: rule.as_ref().map_or_else(new_id, |r| r.id.clone()),
             income: income.get_untracked(), name, amount: cents, account: account.get_untracked(), category: Some(category.get_untracked()),
             unit: match unit.get_untracked().as_str() { "day" => Some(Unit::Day), "week" => Some(Unit::Week), "month" => Some(Unit::Month), "year" => Some(Unit::Year), _ => None },
             every, start, end: rule.as_ref().and_then(|r| r.end),
@@ -498,7 +500,7 @@ fn goal(app: App, id: Option<String>) -> AnyView {
     }>{w::DELETE}</button> }.into_any());
     form(fields, w::SAVE, extra, move || {
         let g = Goal { name: name_of(name)?, target: amount_of(target)?, date: Day::parse(&date.get_untracked()), account: place.get_untracked(),
-            id: old.as_ref().map_or_else(|| app.new_id(), |g| g.id.clone()) };
+            id: old.as_ref().map_or_else(new_id, |g| g.id.clone()) };
         app.close();
         app.change(w::SAVED, move |b| match b.goals.iter_mut().find(|x| x.id == g.id) { Some(x) => *x = g, None => b.goals.push(g) });
         Ok(())
@@ -534,7 +536,7 @@ fn new_account(app: App, usage: Use) -> AnyView {
     let fields = view! { {field(w::NAME, "text", name)}{ask_use.then(|| pick(w::USE, usage, uses))}{amount_field(w::IN_IT_NOW, opening)} }.into_any();
     form(fields, w::ADD, None, move || {
         let a = Account {
-            name: name_of(name)?, opening: parse_amount(&opening.get_untracked()).ok_or(w::NEED_AMOUNT)?, id: app.new_id(),
+            name: name_of(name)?, opening: parse_amount(&opening.get_untracked()).ok_or(w::NEED_AMOUNT)?, id: new_id(),
             usage: match usage.get_untracked().as_str() { "spend" => Use::Spend, "save" => Use::Save, _ => Use::Invest },
         };
         app.close();
@@ -555,7 +557,7 @@ fn count(app: App, id: String) -> AnyView {
         if real == now {
             app.say(w::THE_SAME, None);
         } else {
-            let e = Entry { id: app.new_id(), ..Entry::new(kind, (real - now).abs(), today, &id, "") };
+            let e = Entry { id: new_id(), ..Entry::new(kind, (real - now).abs(), today, &id, "") };
             app.change(w::SAVED, move |b| b.entries.push(e));
         }
         Ok(())

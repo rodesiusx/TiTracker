@@ -4,6 +4,8 @@ use money::*;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Sample {
+    /// The real day, and a user who started today.
+    Now,
     Simple,
     Question,
     Short,
@@ -14,17 +16,18 @@ pub enum Sample {
 }
 
 impl Sample {
-    pub const ALL: [(Sample, &'static str, &'static str); 7] = [
-        (Sample::Simple, "simple", "A few weeks of use"),
-        (Sample::Question, "question", "A bill asks"),
-        (Sample::Short, "short", "Not enough money"),
-        (Sample::Empty, "empty", "First day, nothing added"),
-        (Sample::First, "first", "Saving is on, income day"),
-        (Sample::January, "january", "Every extra is on"),
-        (Sample::Year, "year", "A full year"),
+    pub const ALL: [(Sample, &'static str, &'static str); 8] = [
+        (Sample::Now, "now", "Your first day, today"),
+        (Sample::Simple, "simple", "Example: 20 January, a full month"),
+        (Sample::Question, "question", "Example: a bill asks"),
+        (Sample::Short, "short", "Example: not enough money"),
+        (Sample::Empty, "empty", "Example: nothing added yet"),
+        (Sample::First, "first", "Example: saving is on, income day"),
+        (Sample::January, "january", "Example: every extra is on"),
+        (Sample::Year, "year", "Example: a full year"),
     ];
     pub fn named(name: &str) -> Sample {
-        Sample::ALL.iter().find(|s| s.1 == name).map_or(Sample::Simple, |s| s.0)
+        Sample::ALL.iter().find(|s| s.1 == name).map_or(Sample::Now, |s| s.0)
     }
     pub fn extras(self) -> Vec<Extra> {
         match self {
@@ -39,10 +42,6 @@ fn jan(n: u32) -> Day {
     Day::new(2027, 1, n)
 }
 
-pub fn categories() -> Vec<Category> {
-    ["Food", "Transport", "Shopping", "Bills", "Health", "Fun", "Education", "Travel", "Gifts", "Salary", "Other"]
-        .map(|n| Category { id: n.to_lowercase(), name: n.into(), income: n == "Salary" }).into()
-}
 fn account(id: &str, name: &str, usage: Use, opening: Cents) -> Account {
     Account { id: id.into(), name: name.into(), usage, opening: opening * 100 }
 }
@@ -72,11 +71,15 @@ fn answer(b: &mut Book, rule: &str, due: Day) {
     b.answers.push(Answer { occurrence: id, on: due, added: true });
 }
 
-pub fn empty() -> Book {
-    Book {
-        start_day: 1, accounts: vec![account("cash", "Cash", Use::Spend, 0)], entries: vec![], rules: vec![], answers: vec![], people: vec![],
-        write_offs: vec![], goals: vec![], budgets: vec![], rates: vec![], categories: categories(),
-    }
+fn empty() -> Book {
+    money::saved::Saved::default().book
+}
+
+fn now() -> (Book, Day) {
+    let today = crate::device::today();
+    let rule = Rule { made_on: today, ..bill("internet", "Internet", 249, "bills", today.add(4)) };
+    let accounts = vec![account("cash", "Cash", Use::Spend, 300), account("bank", "Bank", Use::Spend, 1_500)];
+    (Book { accounts, rules: vec![rule], entries: vec![expense(47, today, "cash", "Lunch", "food")], ..empty() }, today)
 }
 
 fn january() -> Book {
@@ -94,6 +97,7 @@ fn january() -> Book {
 /// The book and the day it is opened on.
 pub fn book(s: Sample) -> (Book, Day) {
     let (mut b, today) = match s {
+        Sample::Now => now(),
         Sample::Empty => (empty(), jan(21)),
         Sample::Year => year(),
         Sample::Short => {
@@ -224,7 +228,7 @@ mod tests {
 
     #[test]
     fn no_account_goes_below_zero() {
-        for (s, name, _) in Sample::ALL {
+        for (s, name, _) in Sample::ALL.into_iter().skip(1) {
             let (b, today) = book(s);
             for day in (today.0 - 360..=today.0).map(Day) {
                 for a in &b.accounts {

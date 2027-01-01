@@ -1,0 +1,17 @@
+[package]
+name = "ttracker"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "ttracker_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+store = { path = "../store" }
+money = { path = "../money" }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
