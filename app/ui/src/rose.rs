@@ -67,7 +67,7 @@ fn draw(canvas: &web_sys::HtmlCanvasElement, kept: &[Option<f64>], month: u32, s
 
 /// A rose that is only looked at.
 #[component]
-pub fn RoseImage(kept: Signal<Kept>, month: u32, #[prop(optional)] big: bool) -> impl IntoView {
+pub fn RoseImage(kept: Signal<Kept>, month: u32) -> impl IntoView {
     let app = app();
     let canvas = NodeRef::<Canvas>::new();
     Effect::new(move |_| {
@@ -75,7 +75,7 @@ pub fn RoseImage(kept: Signal<Kept>, month: u32, #[prop(optional)] big: bool) ->
         let kept = kept.get();
         request_animation_frame(move || {
             if let Some(c) = canvas.get_untracked() {
-                draw(&c, &kept, month, if big { BIG } else { SMALL }, 1.0);
+                draw(&c, &kept, month, SMALL, 1.0);
             }
         });
     });
@@ -104,7 +104,7 @@ fn animate(ms: f64, alive: impl Fn() -> bool + 'static, frame: impl Fn(f64) + 's
 pub fn Rose() -> impl IntoView {
     let app = app();
     let canvas = NodeRef::<Canvas>::new();
-    let kept = Memo::new(move |_| app.book.with(|b| b.petals(app.today.get(), app.today.get())));
+    let kept = Memo::new(move |_| app.view.with(|b| b.petals(app.today.get(), app.today.get())));
     let period = move || app.now.get().period;
     let before = StoredValue::new(None::<Kept>);
     let turn = StoredValue::new(0u32);
@@ -156,7 +156,7 @@ pub fn Rose() -> impl IntoView {
             app.day.set(d);
         }
     };
-    let chosen = Memo::new(move |_| app.book.with(|b| b.day(app.day.get())));
+    let chosen = Memo::new(move |_| app.view.with(|b| b.day(app.day.get())));
     let is_today = move || app.day.get() == app.today.get();
     let text = move || {
         let v = chosen.get();
@@ -168,27 +168,30 @@ pub fn Rose() -> impl IntoView {
     };
     let center = move || {
         let v = chosen.get();
-        if !is_today() {
-            return (money(v.everyday), format!("spent, {}", w::day_month(v.date)), false);
-        }
         match v.danger() {
-            0 => (whole(v.free), "dirhams free".to_string(), false),
-            d => (missing(d), "dirhams short".to_string(), true),
+            _ if !is_today() => (money(v.everyday), w::SPENT, false),
+            0 => (whole(v.left_today().max(0)), w::DIRHAMS, false),
+            d => (missing(d), w::DIRHAMS, true),
         }
     };
+    // A click keeps a day. The mouse alone only shows it while it is there.
+    let kept_day = StoredValue::new(false);
+    Effect::new(move |_| if is_today() { kept_day.set_value(false) });
     let day_number = move |d: Day| (d.0 - period().from.0 + 1).to_string();
     view! {
         <div class="rose">
             <canvas node_ref=canvas aria-hidden="true"></canvas>
-            <div class="ring" role="slider" tabindex="0" aria-label="Days of the month" aria-valuemin="1"
+            <div class="ring" role="slider" tabindex="0" aria-label=w::DAYS_OF_MONTH aria-valuemin="1"
                 aria-valuemax=move || day_number(app.today.get()) aria-valuenow=move || day_number(app.day.get()) aria-valuetext=text
                 on:pointerdown=move |ev| {
                     if let Some(t) = ev.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
                         let _ = t.set_pointer_capture(ev.pointer_id());
                     }
                     pick(&ev, true);
+                    kept_day.set_value(true);
                 }
-                on:pointermove=move |ev| { if ev.buttons() > 0 || ev.pointer_type() == "mouse" { pick(&ev, false) } }>
+                on:pointermove=move |ev| { if ev.buttons() > 0 || (ev.pointer_type() == "mouse" && !kept_day.get_value()) { pick(&ev, false) } }
+                on:pointerleave=move |ev| { if ev.pointer_type() == "mouse" && !kept_day.get_value() { app.day.set(app.today.get_untracked()) } }>
             </div>
             <i class="mark" class:off=is_today style:transform=move || format!("rotate({}deg)", angle())></i>
             <button class="center" class:over=move || center().2

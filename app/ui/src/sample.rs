@@ -1,27 +1,37 @@
 //! Sample books for the preview. The January ones use the worked examples of the brief.
+use crate::app::Extra;
 use money::*;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Sample {
-    January,
-    First,
+    Simple,
     Question,
     Short,
-    Year,
     Empty,
+    First,
+    January,
+    Year,
 }
 
 impl Sample {
-    pub const ALL: [(Sample, &'static str, &'static str); 6] = [
-        (Sample::January, "january", "21 January, the worked example"),
-        (Sample::First, "first", "1 January, income day"),
-        (Sample::Question, "question", "5 January, a bill asks"),
-        (Sample::Short, "short", "Short of money"),
+    pub const ALL: [(Sample, &'static str, &'static str); 7] = [
+        (Sample::Simple, "simple", "A few weeks of use"),
+        (Sample::Question, "question", "A bill asks"),
+        (Sample::Short, "short", "Not enough money"),
+        (Sample::Empty, "empty", "First day, nothing added"),
+        (Sample::First, "first", "Saving is on, income day"),
+        (Sample::January, "january", "Every extra is on"),
         (Sample::Year, "year", "A full year"),
-        (Sample::Empty, "empty", "New user"),
     ];
     pub fn named(name: &str) -> Sample {
-        Sample::ALL.iter().find(|s| s.1 == name).map_or(Sample::January, |s| s.0)
+        Sample::ALL.iter().find(|s| s.1 == name).map_or(Sample::Simple, |s| s.0)
+    }
+    pub fn extras(self) -> Vec<Extra> {
+        match self {
+            Sample::First => vec![Extra::Saving],
+            Sample::January => Extra::ALL.map(|e| e.0).into(),
+            _ => vec![],
+        }
     }
 }
 
@@ -100,12 +110,13 @@ pub fn book(s: Sample) -> (Book, Day) {
             let today = match s {
                 Sample::First => 1,
                 Sample::Question => 5,
+                Sample::Simple => 20,
                 _ => 21,
             };
             if today > 1 {
                 b.entries.extend([aside(200, jan(2), "savings", Some("laptop")), aside(100, jan(2), "fund", None)]);
             }
-            if today == 21 {
+            if today >= 20 {
                 answer(&mut b, "internet", jan(5));
                 b.people = vec![Person { id: "ahmed".into(), name: "أحمد".into(), due: None }, Person { id: "sara".into(), name: "Sara".into(), due: Some(jan(25)) }];
                 b.entries.extend([
@@ -119,6 +130,13 @@ pub fn book(s: Sample) -> (Book, Day) {
                     expense(60, jan(20), "bank", "Groceries", "food"),
                     Entry::new(Kind::ValueUp, 4_200, jan(20), "fund", ""),
                 ]);
+            }
+            if matches!(s, Sample::Simple | Sample::Question) {
+                // Only the basics: the 300 that went to Savings and Fund never came in.
+                b.accounts.truncate(2);
+                b.accounts[1].opening -= 30_000;
+                b.entries.retain(|e| e.to.is_none() && e.account != "fund");
+                (b.goals, b.budgets, b.rates) = (vec![], vec![], vec![]);
             }
             (b, jan(today))
         }
@@ -186,14 +204,19 @@ mod tests {
     use super::*;
 
     fn free(s: Sample) -> Cents {
-        let (b, today) = book(s);
+        let (mut b, today) = book(s);
+        for r in &mut b.rates {
+            r.save *= s.extras().contains(&Extra::Saving) as i64;
+            r.invest *= s.extras().contains(&Extra::Investing) as i64;
+        }
         b.day(today).free
     }
 
     #[test]
     fn samples_show_the_worked_numbers() {
         assert_eq!(free(Sample::January), 179_900);
-        assert_eq!(free(Sample::First), 275_400);
+        assert_eq!(free(Sample::Simple), 179_900);
+        assert_eq!(free(Sample::First), 285_400);
         assert_eq!(free(Sample::Question), 275_400);
         assert_eq!(free(Sample::Short), -5_000);
         assert_eq!(free(Sample::Year), 124_000);

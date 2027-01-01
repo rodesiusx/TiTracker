@@ -28,13 +28,13 @@ fn Root() -> impl IntoView {
         if app.agreed.get_untracked().is_none() || app.sheet.with_untracked(Option::is_some) || app::is_typing(&e) || e.ctrl_key() || e.meta_key() || e.alt_key() {
             return;
         }
-        let on_month = app.page.get_untracked() == Page::Month;
+        let on_today = app.page.get_untracked() == Page::Today;
         match e.key().as_str() {
             "n" | "N" => app.open(Sheet::Entry(Draft::default())),
-            "ArrowLeft" | "ArrowDown" if on_month => app.step_day(-1),
-            "ArrowRight" | "ArrowUp" if on_month => app.step_day(1),
-            "Home" if on_month => app.step_day(-31),
-            "Escape" | "End" if on_month => app.day.set(app.today.get_untracked()),
+            "ArrowLeft" | "ArrowDown" if on_today => app.step_day(-1),
+            "ArrowRight" | "ArrowUp" if on_today => app.step_day(1),
+            "Home" if on_today => app.step_day(-31),
+            "Escape" | "End" if on_today => app.day.set(app.today.get_untracked()),
             _ => return,
         }
         e.prevent_default();

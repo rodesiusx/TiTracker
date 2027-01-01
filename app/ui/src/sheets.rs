@@ -1,5 +1,5 @@
 //! The sheets that open over a page: add an entry, a planned item, a goal, and so on.
-use crate::app::{App, Draft, Quick, Sheet, app};
+use crate::app::{App, Draft, Extra, Quick, Sheet, app};
 use crate::pages::agreement_text;
 use crate::words as w;
 use leptos::html::Dialog;
@@ -22,28 +22,30 @@ fn Window(sheet: Sheet) -> impl IntoView {
     Effect::new(move |_| if let Some(d) = node.get() { let _ = d.show_modal(); });
     on_cleanup(move || if let Some(Some(e)) = opener.try_get_value() { let _ = e.focus(); });
     let title = match &sheet {
-        Sheet::Entry(d) => if d.edit.is_some() { "Edit" } else { "Add" },
-        Sheet::Why => "Why this number",
-        Sheet::ChangeAmount(_) => "Change amount",
-        Sheet::Planned(None) => "Coming up",
-        Sheet::Planned(Some(_)) => "Planned item",
-        Sheet::Rates => "Saving and investing",
-        Sheet::Goal(_) => "Goal",
-        Sheet::Budget(_) => "Budget",
-        Sheet::NewAccount => "New account",
-        Sheet::Count(_) => "How much is there now?",
-        Sheet::Quick => "Quick buttons",
-        Sheet::Agreement => "The agreement",
+        Sheet::Entry(d) if d.edit.is_some() => w::EDIT,
+        Sheet::Entry(Draft { kind: Some(Kind::Move), .. }) => w::MOVE_MONEY,
+        Sheet::Entry(Draft { kind: Some(_), .. }) => w::DEBT,
+        Sheet::Entry(_) => w::ADD_EXPENSE,
+        Sheet::Why => w::WHY,
+        Sheet::ChangeAmount(_) => w::CHANGE_AMOUNT,
+        Sheet::Planned(None) => w::ADD_BILL,
+        Sheet::Planned(Some(_)) => w::BILL,
+        Sheet::Goal(_) => w::GOAL,
+        Sheet::Budget(_) => w::BUDGET,
+        Sheet::NewAccount(_) => w::NEW_ACCOUNT,
+        Sheet::Count(_) => w::HOW_MUCH_NOW,
+        Sheet::Quick => w::QUICK,
+        Sheet::Agreement => w::THE_AGREEMENT,
     };
+    let title = RwSignal::new(title);
     let body = match sheet {
-        Sheet::Entry(d) => view! { <EntryForm draft=d/> }.into_any(),
+        Sheet::Entry(d) => view! { <EntryForm draft=d title/> }.into_any(),
         Sheet::Why => why(app),
         Sheet::ChangeAmount(o) => change_amount(app, o),
         Sheet::Planned(o) => view! { <PlannedForm item=o/> }.into_any(),
-        Sheet::Rates => rates(app),
         Sheet::Goal(id) => goal(app, id),
         Sheet::Budget(c) => budget(app, c),
-        Sheet::NewAccount => new_account(app),
+        Sheet::NewAccount(usage) => new_account(app, usage),
         Sheet::Count(id) => count(app, id),
         Sheet::Quick => view! { <QuickForm/> }.into_any(),
         Sheet::Agreement => agreement_text(),
@@ -53,7 +55,7 @@ fn Window(sheet: Sheet) -> impl IntoView {
             on:cancel=move |e: web_sys::Event| { e.prevent_default(); app.close() }
             on:click=move |e| if e.target() == e.current_target() { app.close() }>
             <div class="sheet">
-                <div class="head"><h2 id="sheet-title">{title}</h2><button class="text" type="button" on:click=move |_| app.close()>"Close"</button></div>
+                <div class="head"><h2 id="sheet-title">{title}</h2><button class="text" type="button" on:click=move |_| app.close()>{w::CLOSE}</button></div>
                 {body}
             </div>
         </dialog>
@@ -71,7 +73,7 @@ fn amount_field(label: &'static str, value: Text) -> AnyView {
     view! { <label class="field"><span>{label}</span><input type="text" inputmode="decimal" autocomplete="off" prop:value=value on:input=move |e| value.set(event_target_value(&e))/></label> }.into_any()
 }
 fn big_amount(value: Text) -> AnyView {
-    view! { <input class="amount" type="text" inputmode="decimal" autocomplete="off" autofocus placeholder="0" aria-label="Amount" prop:value=value on:input=move |e| value.set(event_target_value(&e))/> }.into_any()
+    view! { <input class="amount" type="text" inputmode="decimal" autocomplete="off" autofocus placeholder="0" aria-label=w::AMOUNT prop:value=value on:input=move |e| value.set(event_target_value(&e))/> }.into_any()
 }
 fn pick(label: &'static str, value: Text, options: Vec<(String, String)>) -> AnyView {
     view! {
@@ -92,20 +94,19 @@ fn form(fields: AnyView, button: &'static str, extra: Option<AnyView>, save: imp
         <form novalidate on:submit=move |e| { e.prevent_default(); if let Err(t) = save() { wrong.set(t) } }>
             {fields}
             {problem(wrong)}
-            <div class="choices"><button class="main" type="submit">{button}</button>{extra}</div>
+            <button class="main full" type="submit">{button}</button>
+            {extra.map(|x| view! { <div class="choices">{x}</div> })}
         </form>
     }.into_any()
 }
 
-const NEED_AMOUNT: &str = "Type an amount, like 20 or 12.50.";
-const NEED_NAME: &str = "Type a name.";
 
 fn amount_of(t: Text) -> Result<Cents, &'static str> {
-    parse_amount(&t.get_untracked()).filter(|c| *c > 0).ok_or(NEED_AMOUNT)
+    parse_amount(&t.get_untracked()).filter(|c| *c > 0).ok_or(w::NEED_AMOUNT)
 }
 fn name_of(t: Text) -> Result<String, &'static str> {
     let s = t.get_untracked().trim().to_string();
-    if s.is_empty() { Err(NEED_NAME) } else { Ok(s) }
+    if s.is_empty() { Err(w::NEED_NAME) } else { Ok(s) }
 }
 fn plain(c: Cents) -> String {
     money(c).replace(',', "")
@@ -131,7 +132,7 @@ enum Tab {
 }
 
 #[component]
-fn EntryForm(draft: Draft) -> impl IntoView {
+fn EntryForm(draft: Draft, title: RwSignal<&'static str>) -> impl IntoView {
     let app = app();
     let book = app.book.get_untracked();
     let today = app.today.get_untracked();
@@ -163,6 +164,9 @@ fn EntryForm(draft: Draft) -> impl IntoView {
     let pay_back = RwSignal::new(String::new());
     let counts = RwSignal::new(old.as_ref().is_none_or(|e| e.counts || e.kind != Kind::Income));
     let chose_category = RwSignal::new(old.is_some());
+    // Expense and Income show their details in one line until it is tapped.
+    let open_line = RwSignal::new(old.is_some());
+    let else_ = RwSignal::new(old.is_some() && !matches!(kind, Kind::Expense));
 
     // The category follows the last entry with the same name.
     let guess = move |text: String| {
@@ -188,51 +192,64 @@ fn EntryForm(draft: Draft) -> impl IntoView {
     let names: Vec<_> = { let mut n: Vec<_> = book.entries.iter().filter(|e| !e.name.is_empty()).map(|e| e.name.clone()).collect(); n.sort(); n.dedup(); n };
     let people: Vec<_> = book.people.iter().map(|p| p.name.clone()).collect();
     let quick = move || (tab.get() == Tab::Expense && !chose_category.get()).then(|| view! {
-        <div class="quick">
-            {app.quick.get().into_iter().map(|q| view! {
-                <button type="button" on:click=move |_| {
-                    if amount.get_untracked().is_empty() { amount.set(plain(q.amount)) }
-                    name.set(q.name.clone());
-                    category.set(q.category.clone());
-                }>{q.name.clone()}</button>
-            }).collect_view()}
-            <button type="button" class="text" on:click=move |_| app.open(Sheet::Quick)>"Edit"</button>
-        </div>
+        <div class="quick">{app.quick.get().into_iter().map(|q| view! {
+            <button type="button" on:click=move |_| {
+                if amount.get_untracked().is_empty() { amount.set(plain(q.amount)) }
+                name.set(q.name.clone());
+                category.set(q.category.clone());
+            }>{q.name.clone()}</button>
+        }).collect_view()}</div>
     });
+    let day = move || Day::parse(&date.get());
     let all = book.clone();
+    let has_goals = app.has(Extra::Goals) && !book.goals.is_empty();
     let rest = move || {
         let b = &all;
-        let name_field = view! {
-            <label class="field"><span>"Name"</span><input type="text" dir="auto" list="names" autocomplete="off" maxlength="60" prop:value=name on:input=move |e| guess(event_target_value(&e))/></label>
-        };
         match tab.get() {
             Tab::Move => view! {
-                {pick("From", account, accounts(b, None))}
-                {pick("To", to, accounts(b, None))}
-                {(!b.goals.is_empty()).then(|| pick("For a goal", goal, [(String::new(), "None".into())].into_iter().chain(b.goals.iter().map(|g| (g.id.clone(), g.name.clone()))).collect()))}
+                {pick(w::FROM, account, accounts(b, None))}
+                {pick(w::TO, to, accounts(b, None))}
+                {has_goals.then(|| pick(w::FOR_GOAL, goal, [(String::new(), w::NONE.into())].into_iter().chain(b.goals.iter().map(|g| (g.id.clone(), g.name.clone()))).collect()))}
+                {field(w::DATE, "date", date)}
             }.into_any(),
             Tab::Debt => view! {
-                <div class="choices wrap">{debt_button(Kind::Lent, "I lent")}{debt_button(Kind::Borrowed, "I borrowed")}{debt_button(Kind::GotBack, "They paid me back")}{debt_button(Kind::PaidBack, "I paid back")}</div>
-                <label class="field"><span>"Who"</span><input type="text" dir="auto" list="people" autocomplete="off" maxlength="40" prop:value=who on:input=move |e| who.set(event_target_value(&e))/></label>
-                {pick("Account", account, accounts(b, Some(Use::Spend)))}
-                {move || matches!(debt.get(), Kind::Lent | Kind::Borrowed).then(|| field("Pay back by (optional)", "date", pay_back))}
+                <div class="choices wrap">{debt_button(Kind::Lent, w::I_LENT)}{debt_button(Kind::Borrowed, w::I_BORROWED)}{debt_button(Kind::GotBack, w::THEY_PAID)}{debt_button(Kind::PaidBack, w::I_PAID)}</div>
+                <label class="field"><span>{w::WHO}</span><input type="text" dir="auto" list="people" autocomplete="off" maxlength="40" prop:value=who on:input=move |e| who.set(event_target_value(&e))/></label>
+                {pick(w::ACCOUNT, account, accounts(b, Some(Use::Spend)))}
+                <div class="two">{field(w::DATE, "date", date)}{move || matches!(debt.get(), Kind::Lent | Kind::Borrowed).then(|| field(w::PAY_BACK_BY, "date", pay_back))}</div>
             }.into_any(),
-            t => view! {
-                {name_field}
-                {pick("Account", account, accounts(b, None))}
-                <div on:change=move |_| chose_category.set(true)>{pick("Category", category, categories(b, t == Tab::Income))}</div>
-                {(t == Tab::Income).then(|| view! {
-                    <label class="tick"><input type="checkbox" prop:checked=counts on:change=move |e| counts.set(event_target_checked(&e))/>"Counts for saving"</label>
-                })}
-            }.into_any(),
+            t => {
+                let income = t == Tab::Income;
+                let (places, cats) = (accounts(b, None), categories(b, income));
+                let find = |list: &[(String, String)], id: &str| list.iter().find(|x| x.0 == id).map_or(String::new(), |x| x.1.clone());
+                let details = move || if open_line.get() {
+                    view! {
+                        {field(w::DATE, "date", date)}
+                        {pick(w::ACCOUNT, account, places.clone())}
+                        <div on:change=move |_| chose_category.set(true)>{pick(w::CATEGORY, category, cats.clone())}</div>
+                        {field(w::NOTE, "text", note)}
+                        {(income && (app.has(Extra::Saving) || app.has(Extra::Investing))).then(|| view! {
+                            <label class="tick"><input type="checkbox" prop:checked=counts on:change=move |e| counts.set(event_target_checked(&e))/>{w::COUNTS}</label>
+                        })}
+                    }.into_any()
+                } else {
+                    let text = w::chosen(income, day(), today, &find(&places, &account.get()), &find(&cats, &category.get()));
+                    view! { <button type="button" class="row chosen" on:click=move |_| open_line.set(true)><span class="what sub">{text}</span><span class="sum in">{w::CHANGE}</span></button> }.into_any()
+                };
+                view! {
+                    <label class="field"><span>{w::NAME}</span><input type="text" dir="auto" list="names" autocomplete="off" maxlength="60" prop:value=name on:input=move |e| guess(event_target_value(&e))/></label>
+                    {quick}
+                    {details}
+                }.into_any()
+            }
         }
     };
     let editing = old.clone();
     let save = move || -> Result<(), &'static str> {
         let cents = amount_of(amount)?;
-        let day = Day::parse(&date.get_untracked()).ok_or("Choose a date.")?;
+        let day = Day::parse(&date.get_untracked()).ok_or(w::NEED_DATE)?;
         if day < Day::new(2000, 1, 1) {
-            return Err("Choose a date after the year 2000.");
+            return Err(w::NEED_LATE_DATE);
         }
         let t = tab.get_untracked();
         let kind = match (&editing, t) {
@@ -250,11 +267,11 @@ fn EntryForm(draft: Draft) -> impl IntoView {
         let text = if typed.is_empty() { b.categories.iter().find(|c| Some(&c.id) == cat.as_ref()).map_or(String::new(), |c| c.name.clone()) } else { typed };
         if day > today {
             if !matches!(t, Tab::Expense | Tab::Income) || editing.is_some() {
-                return Err("Choose today or a day before.");
+                return Err(w::NEED_PAST_DATE);
             }
             let id = app.new_id();
             app.close();
-            app.change("We will ask you on that day.", |b| b.rules.push(Rule {
+            app.change(w::WILL_ASK, |b| b.rules.push(Rule {
                 id, income, name: text, amount: cents, account: from, category: cat, unit: None, every: 1, start: day, end: None, counts: income && counts.get_untracked(), made_on: today,
             }));
             return Ok(());
@@ -262,11 +279,11 @@ fn EntryForm(draft: Draft) -> impl IntoView {
         let goal_id = if kind == Kind::Move { some(goal.get_untracked()) } else { None };
         if kind == Kind::Move {
             if from == into {
-                return Err("Choose two different accounts.");
+                return Err(w::NEED_TWO_ACCOUNTS);
             }
             let holds = |id: &str| b.goals.iter().any(|g| Some(&g.id) == goal_id.as_ref() && g.account == id);
             if goal_id.is_some() && !holds(&from) && !holds(&into) {
-                return Err("This goal is in another account.");
+                return Err(w::GOAL_ELSEWHERE);
             }
         }
         let mut person = None;
@@ -299,12 +316,12 @@ fn EntryForm(draft: Draft) -> impl IntoView {
         after.entries.retain(|x| x.id != e.id);
         after.entries.push(e.clone());
         let last = after.entries.iter().map(|x| x.date).max().unwrap_or(today).max(today);
-        if after.accounts.iter().any(|a| after.goals.iter().any(|g| g.account == a.id) && after.not_assigned(&a.id, last) < 0) {
-            return Err("Your goals hold more than that account would have. Choose the goal this money comes from.");
+        if app.has(Extra::Goals) && after.accounts.iter().any(|a| after.goals.iter().any(|g| g.account == a.id) && after.not_assigned(&a.id, last) < 0) {
+            return Err(w::GOALS_HOLD_MORE);
         }
         app.close();
         app.day.set(day.max(app.now.get_untracked().period.from));
-        app.change(if editing.is_some() { "Saved" } else { "Added" }, move |b| {
+        app.change(if editing.is_some() { w::SAVED } else { w::ADDED }, move |b| {
             b.people.extend(new_person);
             if let Some((id, Some(due))) = person {
                 b.people.iter_mut().filter(|p| p.id == id).for_each(|p| p.due = Some(due));
@@ -322,41 +339,55 @@ fn EntryForm(draft: Draft) -> impl IntoView {
             <button type="button" on:click=move |_| {
                 let e = e.clone();
                 app.close();
-                app.change("Deleted", move |b| b.entries.retain(|x| x.id != e.id));
-            }>"Delete"</button>
+                app.change(w::DELETED, move |b| b.entries.retain(|x| x.id != e.id));
+            }>{w::DELETE}</button>
         }.into_any()
+    });
+    let started = draft.kind.is_some();
+    let other = move || (!fixed && !started).then(|| if else_.get() {
+        view! { <div class="choices tabs">{tab_button(Tab::Expense, w::kind(Kind::Expense))}{tab_button(Tab::Income, w::INCOME)}{tab_button(Tab::Move, w::MOVE)}{tab_button(Tab::Debt, w::DEBT)}</div> }.into_any()
+    } else {
+        view! { <button type="button" class="text else" on:click=move |_| { else_.set(true); title.set(w::ADD) }>{w::SOMETHING_ELSE}</button> }.into_any()
     });
     let fields = view! {
         {big_amount(amount)}
-        {(!fixed).then(|| view! { <div class="choices tabs">{tab_button(Tab::Expense, "Expense")}{tab_button(Tab::Income, "Income")}{tab_button(Tab::Move, "Move")}{tab_button(Tab::Debt, "Debt")}</div> })}
-        {quick}
+        {move || else_.get().then_some(other)}
         {(!fixed).then_some(rest)}
-        <div class="two">{field("Date", "date", date)}{field("Note", "text", note)}</div>
+        {fixed.then(|| field(w::DATE, "date", date))}
         <datalist id="names">{names.into_iter().map(|n| view! { <option value=n></option> }).collect_view()}</datalist>
         <datalist id="people">{people.into_iter().map(|n| view! { <option value=n></option> }).collect_view()}</datalist>
     }.into_any();
-    form(fields, if old.is_some() { "Save" } else { "Add" }, delete, save)
+    view! { {form(fields, w::SAVE, delete, save)}{move || (!else_.get()).then_some(other)} }
 }
 
 // ---- the other sheets ----
 
+/// From the money in the accounts down to the number of today. Each group of lines adds up.
 fn why(app: App) -> AnyView {
     let v = app.now.get_untracked();
-    let line = |name: &'static str, c: Cents, last: bool| view! { <div class="row" class:total=last><span class="what">{name}</span><span class="sum">{money(c)}</span></div> };
+    let line = |name: String, c: Cents, last: bool| view! { <div class="row" class:total=last><span class="what">{name}</span><span class="sum">{money(c)}</span></div> };
+    let less = |name: &str, c: Cents| (c > 0).then(|| line(name.into(), -c, false));
     view! {
-        {line("In your accounts", v.spendable, false)}
-        {line("Bills still to come", -v.planned_left, false)}
-        {line("Debts to pay back", -v.debts_due, false)}
-        {line("To set aside", -v.reserved, false)}
-        {line("Free", v.free, true)}
+        {line(w::IN_ACCOUNTS_TO_SPEND.into(), v.spendable, false)}
+        {less(w::BILLS_TO_COME, v.planned_left)}
+        {less(w::DEBTS_TO_PAY, v.debts_due)}
+        {less(w::TO_SET_ASIDE, v.reserved)}
+        {line(w::until(v.period.to), v.free, true)}
+        {(v.danger() == 0).then(|| view! {
+            {(v.everyday > 0).then(|| line(w::BEFORE_TODAY.into(), v.free + v.everyday, false))}
+            {line(w::divided(v.days_left), v.allowance, false)}
+            {less(w::SPENT_TODAY, v.everyday)}
+            {line(w::CAN_SPEND.into(), v.left_today().max(0), true)}
+        })}
         {(v.borrowed > 0).then(|| view! { <p class="sub">{w::borrowed_part(v.borrowed)}</p> })}
+        <p class="sub">{w::ROSE}</p>
     }.into_any()
 }
 
 fn change_amount(app: App, o: Occurrence) -> AnyView {
     let amount = RwSignal::new(plain(o.amount));
     let fields = view! { {big_amount(amount)}<p class="hint"><bdi>{o.name.clone()}</bdi></p> }.into_any();
-    form(fields, "Add", None, move || {
+    form(fields, w::ADD, None, move || {
         let c = amount_of(amount)?;
         app.close();
         app.answer(&o, Some(c));
@@ -379,44 +410,55 @@ fn PlannedForm(item: Option<Occurrence>) -> impl IntoView {
     let account = text(|r| r.account.clone(), &b.accounts[0].id);
     let category = text(|r| r.category.clone().unwrap_or("other".into()), "bills");
     let income = RwSignal::new(rule.as_ref().is_some_and(|r| r.income));
-    let unit = text(|r| match r.unit { None => "", Some(Unit::Day) => "day", Some(Unit::Week) => "week", Some(Unit::Month) => "month", Some(Unit::Year) => "year" }.into(), "");
+    let unit = text(|r| w::unit(r.unit).into(), "month");
     let every = text(|r| r.every.to_string(), "1");
-    let kind = move |v: bool, t: &'static str| view! { <button type="button" aria-pressed=move || (income.get() == v).to_string() on:click=move |_| { income.set(v); category.set(if v { "salary".into() } else { "bills".into() }) }>{t}</button> };
-    let units = [("", "Only once"), ("day", "Days"), ("week", "Weeks"), ("month", "Months"), ("year", "Years")].map(|(a, b)| (a.to_string(), b.to_string())).to_vec();
+    let units = w::REPEAT.map(|(a, b)| (a.to_string(), b.to_string())).to_vec();
+    let open_line = RwSignal::new(false);
     let cats = b.clone();
+    let places = accounts(&b, None);
     let fields = view! {
         {big_amount(amount)}
-        {rule.is_none().then(|| view! { <div class="choices tabs">{kind(false, "Expense")}{kind(true, "Income")}</div> })}
-        {field("Name", "text", name)}
-        {(!answered).then(|| view! {
-            {field("First date", "date", start)}
-            <div class="two">{pick("Repeats", unit, units)}{move || (!unit.get().is_empty()).then(|| view! { <label class="field"><span>"Every"</span><input type="number" min="1" max="99" prop:value=every on:input=move |e| every.set(event_target_value(&e))/></label> })}</div>
-        })}
-        <div class="two">{pick("Account", account, accounts(&b, None))}{move || pick("Category", category, categories(&cats, income.get()))}</div>
+        {field(w::NAME, "text", name)}
+        {(!answered).then(|| view! { <div class="two">{field(w::ITS_DAY, "date", start)}{pick(w::REPEATS, unit, units)}</div> })}
+        {move || {
+            let (places, cats) = (places.clone(), categories(&cats, income.get()));
+            let find = |list: &[(String, String)], id: &str| list.iter().find(|x| x.0 == id).map_or(String::new(), |x| x.1.clone());
+            if open_line.get() {
+                view! {
+                    {move || (!answered && !unit.get().is_empty()).then(|| amount_field(w::EVERY_N, every))}
+                    {(!answered).then(|| view! { <label class="tick"><input type="checkbox" prop:checked=income on:change=move |e| { let v = event_target_checked(&e); income.set(v); category.set(if v { "salary".into() } else { "bills".into() }) }/>{w::INCOME}</label> })}
+                    {pick(w::ACCOUNT, account, places)}
+                    {pick(w::CATEGORY, category, cats)}
+                }.into_any()
+            } else {
+                let text = w::from_for(income.get(), &find(&places, &account.get()), &find(&cats, &category.get()));
+                view! { <button type="button" class="row chosen" on:click=move |_| open_line.set(true)><span class="what sub">{text}</span><span class="sum in">{w::CHANGE}</span></button> }.into_any()
+            }
+        }}
     }.into_any();
     let extra = item.map(|o| {
         let id = o.rule.clone();
         view! {
-            <button type="button" on:click=move |_| { app.close(); app.answer(&o, None) }>"Not this time"</button>
+            <button type="button" on:click=move |_| { app.close(); app.answer(&o, None) }>{w::NOT_THIS_TIME}</button>
             <button type="button" on:click=move |_| {
                 let id = id.clone();
                 app.close();
                 // Days that were answered stay. The rest stops.
-                app.change("Deleted", move |b| {
+                app.change(w::DELETED, move |b| {
                     let last = b.answers.iter().filter_map(|a| a.occurrence.strip_prefix(&format!("{id}:")).and_then(Day::parse)).max();
                     match last {
                         Some(d) => b.rules.iter_mut().filter(|r| r.id == id).for_each(|r| r.end = Some(d)),
                         None => b.rules.retain(|r| r.id != id),
                     }
                 });
-            }>"Delete"</button>
+            }>{w::DELETE}</button>
         }.into_any()
     });
-    form(fields, if rule.is_some() { "Save" } else { "Add" }, extra, move || {
+    form(fields, if rule.is_some() { w::SAVE } else { w::ADD }, extra, move || {
         let cents = amount_of(amount)?;
         let name = name_of(name)?;
-        let start = Day::parse(&start.get_untracked()).filter(|d| *d >= Day::new(2000, 1, 1)).ok_or("Choose a date.")?;
-        let every = every.get_untracked().parse::<u32>().ok().filter(|n| (1..=99).contains(n)).ok_or("Choose a number from 1 to 99.")?;
+        let start = Day::parse(&start.get_untracked()).filter(|d| *d >= Day::new(2000, 1, 1)).ok_or(w::NEED_DATE)?;
+        let every = every.get_untracked().parse::<u32>().ok().filter(|n| (1..=99).contains(n)).ok_or(w::NEED_1_99)?;
         let new = Rule {
             id: rule.as_ref().map_or_else(|| app.new_id(), |r| r.id.clone()),
             income: income.get_untracked(), name, amount: cents, account: account.get_untracked(), category: Some(category.get_untracked()),
@@ -426,33 +468,9 @@ fn PlannedForm(item: Option<Occurrence>) -> impl IntoView {
         };
         app.asked_unusual.set(true);
         app.close();
-        app.change(if rule.is_some() { "Saved" } else { "We will ask you on that day." }, move |b| match b.rules.iter_mut().find(|r| r.id == new.id) {
+        app.change(if rule.is_some() { w::SAVED } else { w::WILL_ASK }, move |b| match b.rules.iter_mut().find(|r| r.id == new.id) {
             Some(r) => *r = new,
             None => b.rules.push(new),
-        });
-        Ok(())
-    })
-}
-
-fn rates(app: App) -> AnyView {
-    let now = app.book.with_untracked(|b| b.rate(app.today.get_untracked()));
-    let (save, invest) = (RwSignal::new(now.save.to_string()), RwSignal::new(now.invest.to_string()));
-    let part = |label: &'static str, v: Text| view! {
-        {amount_field(label, v)}
-        <div class="choices">{[0, 5, 10, 20].map(|n| view! { <button type="button" aria-pressed=move || (v.get() == n.to_string()).to_string() on:click=move |_| v.set(n.to_string())>{if n == 0 { "Off".into() } else { format!("{n}%") }}</button> }).collect_view()}</div>
-    };
-    let fields = view! { <p class="hint">"A share of each income, set aside on the day it comes in."</p>{part("Save, %", save)}{part("Invest, %", invest)} }.into_any();
-    form(fields, "Save", None, move || {
-        let n = |t: Text| t.get_untracked().trim().parse::<i64>().ok().filter(|n| (0..=100).contains(n)).ok_or("Type a whole number from 0 to 100.");
-        let (save, invest) = (n(save)?, n(invest)?);
-        if save + invest > 100 {
-            return Err("Together they can be 100 at most.");
-        }
-        let from = app.today.get_untracked();
-        app.close();
-        app.change("Saved", move |b| {
-            b.rates.retain(|r| r.from != from);
-            b.rates.push(Rate { from, save, invest });
         });
         Ok(())
     })
@@ -462,27 +480,27 @@ fn goal(app: App, id: Option<String>) -> AnyView {
     let b = app.book.get_untracked();
     let places = accounts(&b, Some(Use::Save));
     if places.is_empty() {
-        return view! { <p class="hint">"A goal lives inside a Save account. Make one first."</p><div class="choices"><button class="main" on:click=move |_| app.open(Sheet::NewAccount)>"New account"</button></div> }.into_any();
+        return view! { <p class="hint">{w::NO_SAVINGS}</p><div class="choices"><button class="main" on:click=move |_| app.open(Sheet::NewAccount(Use::Save))>{w::NEW_ACCOUNT}</button></div> }.into_any();
     }
     let old = id.and_then(|id| b.goals.iter().find(|g| g.id == id).cloned());
     let text = |f: fn(&Goal) -> String, other: &str| RwSignal::new(old.as_ref().map_or(other.into(), f));
     let (name, target) = (text(|g| g.name.clone(), ""), text(|g| plain(g.target), ""));
     let date = text(|g| g.date.map_or(String::new(), |d| d.to_string()), "");
     let place = text(|g| g.account.clone(), &places[0].0);
-    let fields = view! { {field("Name", "text", name)}{amount_field("Target", target)}{field("By (optional)", "date", date)}{old.is_none().then(|| pick("Account", place, places))} }.into_any();
+    let fields = view! { {field(w::NAME, "text", name)}{amount_field(w::TARGET, target)}{field(w::BY, "date", date)}{old.is_none().then(|| pick(w::ACCOUNT, place, places))} }.into_any();
     let extra = old.clone().map(|g| view! { <button type="button" on:click=move |_| {
         let id = g.id.clone();
         app.close();
-        app.change("Deleted", move |b| {
+        app.change(w::DELETED, move |b| {
             b.goals.retain(|x| x.id != id);
             b.entries.iter_mut().filter(|e| e.goal.as_ref() == Some(&id)).for_each(|e| e.goal = None);
         });
-    }>"Delete"</button> }.into_any());
-    form(fields, "Save", extra, move || {
+    }>{w::DELETE}</button> }.into_any());
+    form(fields, w::SAVE, extra, move || {
         let g = Goal { name: name_of(name)?, target: amount_of(target)?, date: Day::parse(&date.get_untracked()), account: place.get_untracked(),
             id: old.as_ref().map_or_else(|| app.new_id(), |g| g.id.clone()) };
         app.close();
-        app.change("Saved", move |b| match b.goals.iter_mut().find(|x| x.id == g.id) { Some(x) => *x = g, None => b.goals.push(g) });
+        app.change(w::SAVED, move |b| match b.goals.iter_mut().find(|x| x.id == g.id) { Some(x) => *x = g, None => b.goals.push(g) });
         Ok(())
     })
 }
@@ -496,30 +514,31 @@ fn budget(app: App, cat: Option<String>) -> AnyView {
     let many = old.is_none() && b.budgets.len() >= 3;
     let title = old.as_ref().map(|o| b.categories.iter().find(|c| c.id == o.category).map_or(String::new(), |c| c.name.clone()));
     let fields = view! {
-        {many.then(|| view! { <p class="hint">"One to three budgets usually work better."</p> })}
-        {match title { Some(t) => view! { <p class="hint">{t}</p> }.into_any(), None => pick("Category", category, free) }}
-        {amount_field("Limit for a month", limit)}
+        {many.then(|| view! { <p class="hint">{w::FEW_BUDGETS}</p> })}
+        {match title { Some(t) => view! { <p class="hint">{t}</p> }.into_any(), None => pick(w::CATEGORY, category, free) }}
+        {amount_field(w::LIMIT, limit)}
     }.into_any();
-    let extra = old.map(|o| view! { <button type="button" on:click=move |_| { let c = o.category.clone(); app.close(); app.change("Deleted", move |b| b.budgets.retain(|x| x.category != c)) }>"Delete"</button> }.into_any());
-    form(fields, "Save", extra, move || {
+    let extra = old.map(|o| view! { <button type="button" on:click=move |_| { let c = o.category.clone(); app.close(); app.change(w::DELETED, move |b| b.budgets.retain(|x| x.category != c)) }>{w::DELETE}</button> }.into_any());
+    form(fields, w::SAVE, extra, move || {
         let x = Budget { category: category.get_untracked(), amount: amount_of(limit)? };
         app.close();
-        app.change("Saved", move |b| match b.budgets.iter_mut().find(|y| y.category == x.category) { Some(y) => *y = x, None => b.budgets.push(x) });
+        app.change(w::SAVED, move |b| match b.budgets.iter_mut().find(|y| y.category == x.category) { Some(y) => *y = x, None => b.budgets.push(x) });
         Ok(())
     })
 }
 
-fn new_account(app: App) -> AnyView {
-    let (name, opening, usage) = (RwSignal::new(String::new()), RwSignal::new("0".to_string()), RwSignal::new("save".to_string()));
-    let uses = [("spend", "Spend"), ("save", "Save"), ("invest", "Invest")].map(|(a, b)| (a.to_string(), b.to_string())).to_vec();
-    let fields = view! { {field("Name", "text", name)}{pick("Use", usage, uses)}{amount_field("What is in it now", opening)} }.into_any();
-    form(fields, "Add", None, move || {
+fn new_account(app: App, usage: Use) -> AnyView {
+    let (name, opening, usage) = (RwSignal::new(String::new()), RwSignal::new("0".to_string()), RwSignal::new(match usage { Use::Spend => "spend", Use::Save => "save", Use::Invest => "invest" }.to_string()));
+    let uses = w::USES.map(|(a, b)| (a.to_string(), b.to_string())).to_vec();
+    let ask_use = Extra::ALL[..3].iter().any(|e| app.has(e.0));
+    let fields = view! { {field(w::NAME, "text", name)}{ask_use.then(|| pick(w::USE, usage, uses))}{amount_field(w::IN_IT_NOW, opening)} }.into_any();
+    form(fields, w::ADD, None, move || {
         let a = Account {
-            name: name_of(name)?, opening: parse_amount(&opening.get_untracked()).ok_or(NEED_AMOUNT)?, id: app.new_id(),
+            name: name_of(name)?, opening: parse_amount(&opening.get_untracked()).ok_or(w::NEED_AMOUNT)?, id: app.new_id(),
             usage: match usage.get_untracked().as_str() { "spend" => Use::Spend, "save" => Use::Save, _ => Use::Invest },
         };
         app.close();
-        app.change("Added", move |b| b.accounts.push(a));
+        app.change(w::ADDED, move |b| b.accounts.push(a));
         Ok(())
     })
 }
@@ -528,16 +547,16 @@ fn count(app: App, id: String) -> AnyView {
     let today = app.today.get_untracked();
     let (now, invest) = app.book.with_untracked(|b| (b.balance(&id, today), b.account(&id).is_some_and(|a| a.usage == Use::Invest)));
     let amount = RwSignal::new(String::new());
-    let fields = view! { {big_amount(amount)}<p class="hint">{format!("The app has {}. The difference is saved as a {}.", money(now), if invest { "change of value" } else { "correction" })}</p> }.into_any();
-    form(fields, "Save", None, move || {
-        let real = parse_amount(&amount.get_untracked()).ok_or(NEED_AMOUNT)?;
+    let fields = view! { {big_amount(amount)}<p class="hint">{w::app_has(now, invest)}</p> }.into_any();
+    form(fields, w::SAVE, None, move || {
+        let real = parse_amount(&amount.get_untracked()).ok_or(w::NEED_AMOUNT)?;
         app.close();
         let kind = match (invest, real > now) { (true, true) => Kind::ValueUp, (true, false) => Kind::ValueDown, (false, true) => Kind::FixUp, (false, false) => Kind::FixDown };
         if real == now {
-            app.say("It is the same.", None);
+            app.say(w::THE_SAME, None);
         } else {
             let e = Entry { id: app.new_id(), ..Entry::new(kind, (real - now).abs(), today, &id, "") };
-            app.change("Saved", move |b| b.entries.push(e));
+            app.change(w::SAVED, move |b| b.entries.push(e));
         }
         Ok(())
     })
@@ -551,9 +570,9 @@ fn QuickForm() -> impl IntoView {
     view! {
         {move || app.quick.get().into_iter().enumerate().map(|(i, q)| view! {
             <div class="row"><span class="what"><bdi class="name">{q.name.clone()}</bdi><span class="sub">{money(q.amount)}</span></span>
-                <button type="button" class="text" aria-label=format!("Delete {}", q.name) on:click=move |_| app.quick.update(|l| { l.remove(i); })>"Delete"</button></div>
+                <button type="button" class="text" aria-label=w::delete_this(&q.name) on:click=move |_| app.quick.update(|l| { l.remove(i); })>{w::DELETE}</button></div>
         }).collect_view()}
-        {form(view! { <div class="two">{field("Name", "text", name)}{amount_field("Usual amount", amount)}</div>{pick("Category", category, cats)} }.into_any(), "Add a button", None, move || {
+        {form(view! { <div class="two">{field(w::NAME, "text", name)}{amount_field(w::USUAL_AMOUNT, amount)}</div>{pick(w::CATEGORY, category, cats)} }.into_any(), w::ADD_BUTTON, None, move || {
             let q = Quick { name: name_of(name)?, amount: amount_of(amount)?, category: category.get_untracked() };
             app.quick.update(|l| l.push(q));
             name.set(String::new());
