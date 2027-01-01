@@ -1,6 +1,7 @@
 use crate::app::{Draft, Extra, Page, Sheet, app};
 use crate::rose::{Rose, RoseImage};
 use crate::sample::Sample;
+use crate::sheets::{field, pick};
 use crate::words as w;
 use leptos::prelude::*;
 use money::*;
@@ -19,6 +20,7 @@ pub fn page(p: Page) -> AnyView {
         Page::Extras => under_more(w::EXTRAS, view! { <Extras/> }.into_any()),
         Page::Extra(e) => extra_page(e),
         Page::Settings => under_more(w::SETTINGS, view! { <Settings/> }.into_any()),
+        Page::Search => under_more(w::SEARCH, view! { <Search/> }.into_any()),
         Page::Examples => under_more(w::EXAMPLES, view! { <Examples/> }.into_any()),
     }
 }
@@ -91,9 +93,12 @@ fn entry_row(b: &Book, e: &Entry, inside: Option<&str>) -> AnyView {
         Kind::Move => (w::move_between(&account_name(b, &e.account), &account_name(b, to)),
             e.goal.as_deref().and_then(|g| b.goals.iter().find(|x| x.id == g)).map_or(w::MOVE.into(), |g| w::move_for(&g.name))),
         k if k.is_debt() => (person.unwrap_or_default(), w::kind(k).into()),
-        k => (w::kind(k).into(), account_name(b, &e.account)),
+        k => {
+            let first = k == Kind::FixUp && b.entries.iter().find(|x| x.account == e.account).is_some_and(|x| x.id == e.id) && b.account(&e.account).is_some_and(|a| a.opening == 0);
+            (if first { w::STARTED_WITH } else { w::kind(k) }.into(), account_name(b, &e.account))
+        }
     };
-    let sub = if inside.is_some() { w::day_month(e.date) } else { sub };
+    let sub = if inside.is_some() { w::past_day(e.date, app.today.get_untracked()) } else { sub };
     let plus = match inside {
         Some(id) => effect(e, id) > 0,
         None => e.kind.comes_in(),
@@ -323,7 +328,7 @@ fn Accounts() -> impl IntoView {
     let app = app();
     let body = move || app.view.with(|b| {
         let today = app.today.get();
-        let rows = b.accounts.iter().map(|a| {
+        let row = |a: &Account| {
             let (c, id) = (b.balance(&a.id, today), a.id.clone());
             let sub = match a.usage {
                 _ if c < 0 => w::BELOW_ZERO,
@@ -332,14 +337,16 @@ fn Accounts() -> impl IntoView {
                 Use::Invest => w::FOR_INVESTING,
             };
             Row { name: a.name.clone(), sub: sub.into(), amount: money(c), tone: if c < 0 { "over" } else { "" }, ..Row::default() }.on(move || app.go(&format!("accounts/{id}"))).view()
-        }).collect_view();
+        };
+        let (hidden, shown): (Vec<_>, Vec<_>) = b.accounts.iter().partition(|a| a.archived);
+        let (rows, hidden) = (shown.into_iter().map(row).collect_view(), hidden.into_iter().map(row).collect());
         let people = b.people.iter().filter_map(|p| {
             let (c, id) = (b.person(&p.id, today), p.id.clone());
             let sub = p.due.map_or(String::new(), w::pay_back_by);
             (c != 0).then(|| Row { name: w::debt(&p.name, c), sub, amount: money(c.abs()), ..Row::default() }.on(move || app.go(&format!("people/{id}"))).view())
         }).collect();
         let total = b.total(today);
-        view! { {figure(whole(total), w::IN_ALL.into(), total < 0)}<div class="list">{rows}</div>{section(w::PEOPLE, people)} }
+        view! { {figure(whole(total), w::IN_ALL.into(), total < 0)}<div class="list">{rows}</div>{section(w::PEOPLE, people)}{section(w::HIDDEN, hidden)} }
     });
     view! {
         <div class="page">
@@ -373,14 +380,15 @@ fn AccountPage(id: String) -> impl IntoView {
         };
         let mut mine: Vec<_> = b.entries.iter().filter(|e| effect(e, &id) != 0 && e.date <= today).collect();
         mine.sort_by_key(|e| std::cmp::Reverse(e.date));
-        let rows: Vec<_> = mine.into_iter().take(60).map(|e| entry_row(b, e, Some(&id))).collect();
+        let rows: Vec<_> = mine.into_iter().take(100).map(|e| entry_row(b, e, Some(&id))).collect();
         let spend = a.usage == Use::Spend;
-        let other = b.accounts.iter().filter(|x| x.id != id).min_by_key(|x| (x.usage == Use::Spend) == spend).map(|x| x.id.clone());
+        let other = b.accounts.iter().filter(|x| x.id != id && !x.archived).min_by_key(|x| (x.usage == Use::Spend) == spend).map(|x| x.id.clone());
         let move_it = other.map(|other| {
             let (from, to) = if spend { (id.clone(), other) } else { (other, id.clone()) };
             Draft { kind: Some(Kind::Move), account: Some(from), to: Some(to), ..Draft::default() }
         });
-        let count = id.clone();
+        let (count, edit) = (id.clone(), id.clone());
+        let hidden = a.archived.then(|| view! { <p class="sub">{w::IS_HIDDEN}</p> });
         let nothing = rows.is_empty().then(|| view! { <p class="hint">{w::NO_ENTRIES}</p> });
         view! {
             <h1><bdi>{a.name}</bdi></h1>
@@ -388,7 +396,9 @@ fn AccountPage(id: String) -> impl IntoView {
             <div class="choices">
                 {move_it.map(|d| view! { <button class="main" on:click=move |_| app.open(Sheet::Entry(d.clone()))>{w::MOVE_MONEY}</button> })}
                 <button on:click=move |_| app.open(Sheet::Count(count.clone()))>{if a.usage == Use::Invest { w::TYPE_VALUE } else if a.id == "cash" { w::COUNT_CASH } else { w::CORRECT }}</button>
+                <button on:click=move |_| app.open(Sheet::EditAccount(edit.clone()))>{w::EDIT_ACCOUNT}</button>
             </div>
+            {hidden}
             <div class="list">{detail}</div>
             {section(w::ENTRIES, rows)}
             {nothing}
@@ -406,7 +416,7 @@ fn PersonPage(id: String) -> impl IntoView {
         let c = b.person(&id, today);
         let rows = b.entries.iter().rev().filter(|e| e.person.as_deref() == Some(&id)).map(|e| {
             let id = e.id.clone();
-            Row { name: w::kind(e.kind).into(), sub: w::day_month(e.date), amount: money(e.amount), ..Row::default() }
+            Row { name: w::kind(e.kind).into(), sub: w::past_day(e.date, today), amount: money(e.amount), ..Row::default() }
                 .on(move || app.open(Sheet::Entry(Draft { edit: Some(id.clone()), ..Draft::default() }))).view()
         }).collect();
         let choice = |kind: Kind, text: &'static str, amount: Option<Cents>, main: bool| {
@@ -439,6 +449,7 @@ fn More() -> impl IntoView {
         <div class="page">
             <h1>{w::MORE}</h1>
             <div class="list">
+                {row(w::SEARCH, "search")}
                 {row(w::REPORTS, "reports")}
                 {row(w::YOUR_MONTHS, "months")}
                 {move || Extra::ALL.into_iter().filter(|e| app.has(e.0)).map(|(_, path, (name, _))| row(name, path)).collect_view()}
@@ -634,10 +645,60 @@ fn Settings() -> impl IntoView {
             }).collect_view()}</div>
         </section>
         <section>
+            {Row { name: w::CATEGORIES.into(), ..Row::default() }.on(move || app.open(Sheet::Categories)).view()}
             {Row { name: w::QUICK.into(), ..Row::default() }.on(move || app.open(Sheet::Quick)).view()}
             {move || Row { name: w::THE_AGREEMENT.into(), sub: app.agreed.get().map_or(String::new(), w::agreed_on), ..Row::default() }.on(move || app.open(Sheet::Agreement)).view()}
         </section>
         <p class="hint">{w::LATER_SETTINGS}</p>
+    }
+}
+
+#[component]
+fn Search() -> impl IntoView {
+    let app = app();
+    let new = || RwSignal::new(String::new());
+    let (text, group, account, category, from, to) = (new(), new(), new(), new(), new(), new());
+    let (open, shown) = (RwSignal::new(false), RwSignal::new(50));
+    let filters = [group, account, category, from, to];
+    let all = |list: Vec<(String, String)>| [(String::new(), w::ALL.to_string())].into_iter().chain(list).collect::<Vec<_>>();
+    let (accounts, categories) = app.book.with_untracked(|b| (
+        all(b.accounts.iter().map(|a| (a.id.clone(), a.name.clone())).collect()),
+        all(b.categories.iter().map(|c| (c.id.clone(), c.name.clone())).collect()),
+    ));
+    let groups = all(w::GROUPS.iter().enumerate().map(|(i, g)| (i.to_string(), g.1.to_string())).collect());
+    let filter = Memo::new(move |_| {
+        let some = |s: RwSignal<String>| Some(s.get()).filter(|s| !s.is_empty());
+        shown.set(50);
+        Filter {
+            text: text.get(), group: group.get().parse::<usize>().ok().map(|i| w::GROUPS[i].0),
+            account: some(account), category: some(category), from: Day::parse(&from.get()), to: Day::parse(&to.get()),
+        }
+    });
+    let list = move || app.view.with(|b| {
+        let (found, today) = (b.find(&filter.get()), app.today.get());
+        if found.is_empty() {
+            return view! { <p class="hint" role="status">{w::NOT_FOUND}</p> }.into_any();
+        }
+        let sum = |k| found.iter().filter(|e| e.kind == k).map(|e| e.amount).sum();
+        let (n, spent, came) = (found.len(), sum(Kind::Expense), sum(Kind::Income));
+        let days = found[..n.min(shown.get())].chunk_by(|a, b| a.date == b.date)
+            .map(|day| section(&w::past_day(day[0].date, today), day.iter().map(|e| entry_row(b, e, None)).collect())).collect_view();
+        let more = (n > shown.get()).then(|| view! { <div class="choices"><button on:click=move |_| shown.update(|n| *n += 100)>{w::SHOW_MORE}</button></div> });
+        view! { <p class="sub" role="status">{w::found(n, spent, came)}</p>{days}{more} }.into_any()
+    });
+    view! {
+        <label class="field"><span>{w::SEARCH_FOR}</span><input type="search" dir="auto" autocomplete="off" prop:value=text on:input=move |e| text.set(event_target_value(&e))/></label>
+        <button class="text" aria-expanded=move || open.get().to_string() on:click=move |_| open.update(|o| *o = !*o)>{w::FILTERS}</button>
+        {move || open.get().then(|| view! {
+            <div class="two">
+                {pick(w::KIND, group, groups.clone())}
+                {pick(w::CATEGORY, category, categories.clone())}
+                {pick(w::ACCOUNT, account, accounts.clone())}
+            </div>
+            <div class="two">{field(w::FROM, "date", from)}{field(w::TO, "date", to)}</div>
+        })}
+        {move || filters.iter().any(|f| !f.get().is_empty()).then(|| view! { <button class="text" on:click=move |_| filters.iter().for_each(|f| f.set(String::new()))>{w::CLEAR}</button> })}
+        {list}
     }
 }
 

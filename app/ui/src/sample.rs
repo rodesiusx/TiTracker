@@ -43,7 +43,7 @@ fn jan(n: u32) -> Day {
 }
 
 fn account(id: &str, name: &str, usage: Use, opening: Cents) -> Account {
-    Account { id: id.into(), name: name.into(), usage, opening: opening * 100 }
+    Account { id: id.into(), name: name.into(), usage, opening: opening * 100, archived: false }
 }
 fn bill(id: &str, name: &str, amount: Cents, category: &str, start: Day) -> Rule {
     Rule {

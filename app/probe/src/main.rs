@@ -216,6 +216,13 @@ fn main() {
             assert!(app.place(&has(once)).is_err(), "{once}: came back");
         }
         app.shot("after-restart");
+        // Search finds it by the Arabic word, typed without its marks.
+        app.touch("//nav//a[text()='More']");
+        app.touch("//main//a[contains(@href,'search')]");
+        app.touch("//input[@type='search']");
+        app.write("قهوه");
+        app.see(&has("1 entry, 47 spent"));
+        app.shot("search");
     }
     println!("all good: {step}");
 }

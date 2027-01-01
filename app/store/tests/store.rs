@@ -25,7 +25,7 @@ fn everything_comes_back() {
     let day = Day::new(2027, 1, 31);
     let b = &mut x.book;
     b.start_day = 15;
-    b.accounts.push(Account { id: "a".into(), name: "Savings".into(), usage: Use::Save, opening: 5 });
+    b.accounts.push(Account { id: "a".into(), name: "Savings".into(), usage: Use::Save, opening: 5, archived: true });
     b.entries.push(Entry { id: "1".into(), category: Some("food".into()), note: "x'); DROP TABLE item; --".into(), ..Entry::new(Kind::Expense, 1_250, day, "cash", "قهوة 2 مع Sara 15") });
     b.entries.push(Entry { id: "2".into(), ..Entry::new(Kind::Expense, 100, day, "cash", "B") });
     b.rules.push(Rule { id: "r".into(), income: false, name: "Gym".into(), amount: 15_000, account: "cash".into(), category: None, unit: Some(Unit::Month), every: 1, start: day, end: None, counts: false, made_on: day });

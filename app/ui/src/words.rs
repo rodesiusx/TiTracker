@@ -1,5 +1,5 @@
 //! Every word the user reads, in one place, so the app can be translated later.
-use money::{Cents, Day, Kind, Unit, Use, missing, money, whole};
+use money::{Cents, Day, Group, Kind, Unit, Use, missing, money, whole};
 
 // ---- dates ----
 
@@ -18,6 +18,11 @@ pub fn day_month(d: Day) -> String {
 }
 pub fn full_day(d: Day) -> String {
     format!("{} {}", DAYS[d.weekday()], day_month(d))
+}
+/// With the year, when it is not this one.
+pub fn past_day(d: Day, today: Day) -> String {
+    let y = d.ymd().0;
+    if y == today.ymd().0 { day_month(d) } else { format!("{} {y}", day_month(d)) }
 }
 fn in_days(n: i32) -> String {
     match n {
@@ -52,6 +57,7 @@ pub const YOUR_MONTHS: &str = "Your months";
 pub const EXTRAS: &str = "Extras";
 pub const SETTINGS: &str = "Settings";
 pub const EXAMPLES: &str = "Examples (only in this preview)";
+pub const SEARCH: &str = "Search";
 pub const PAGES: &str = "Pages";
 
 // ---- buttons ----
@@ -296,6 +302,49 @@ pub fn pay_back_by(d: Day) -> String {
 pub fn app_has(c: Cents, invest: bool) -> String {
     format!("The app has {}. The difference is saved as a {}.", money(c), if invest { "change of value" } else { "correction" })
 }
+
+pub const STARTED_WITH: &str = "What you had at the start";
+pub const EDIT_ACCOUNT: &str = "Name and use";
+pub const HIDE_ACCOUNT: &str = "Hide this account";
+pub const HIDDEN: &str = "Hidden";
+pub const SHOW_AGAIN: &str = "Show again";
+pub const IS_HIDDEN: &str = "It is hidden. Its entries are kept.";
+pub const ACCOUNT_HAS_PLANS: &str = "A bill or a goal uses this account. Change that first.";
+pub const ACCOUNT_IS_LAST: &str = "This is your only account to spend from.";
+pub fn account_has_money(c: Cents) -> String {
+    format!("There is still {} in it. Move it first.", money(c))
+}
+
+// ---- search ----
+
+pub const SEARCH_FOR: &str = "A name, a note, a person or an amount";
+pub const FILTERS: &str = "Filters";
+pub const CLEAR: &str = "Clear the filters";
+pub const KIND: &str = "Kind";
+pub const ALL: &str = "All";
+pub const GROUPS: [(Group, &str); 5] = [(Group::Expense, "Expenses"), (Group::Income, "Income"), (Group::Move, "Moves"), (Group::Debt, "Debts"), (Group::Correction, "Corrections")];
+pub const NOT_FOUND: &str = "Nothing found.";
+pub const SHOW_MORE: &str = "Show more";
+pub fn found(n: usize, spent: Cents, came: Cents) -> String {
+    let mut s = format!("{n} {}", if n == 1 { "entry" } else { "entries" });
+    if spent > 0 {
+        s += &format!(", {} spent", money(spent));
+    }
+    if came > 0 {
+        s += &format!(", {} income", money(came));
+    }
+    s
+}
+
+// ---- categories ----
+
+pub const CATEGORIES: &str = "Categories";
+pub const NEW_CATEGORY: &str = "New category";
+pub const ADD_CATEGORY: &str = "Add a category";
+pub const HIDE: &str = "Hide";
+pub const NAME_TAKEN: &str = "There is already one with this name.";
+pub const FOR: &str = "For";
+pub const IS_EXPENSE: &str = "Expense";
 
 // ---- your months ----
 

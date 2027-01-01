@@ -20,6 +20,9 @@ pub struct Account {
     #[serde(rename = "use")]
     pub usage: Use,
     pub opening: Cents,
+    /// Hidden from the lists. Its entries stay.
+    #[serde(default)]
+    pub archived: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,6 +165,8 @@ pub struct Category {
     pub id: String,
     pub name: String,
     pub income: bool,
+    #[serde(default)]
+    pub archived: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

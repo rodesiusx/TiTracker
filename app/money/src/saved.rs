@@ -57,9 +57,9 @@ impl Default for Saved {
         Saved {
             book: Book {
                 start_day: 1,
-                accounts: vec![Account { id: "cash".into(), name: "Cash".into(), usage: Use::Spend, opening: 0 }],
+                accounts: vec![Account { id: "cash".into(), name: "Cash".into(), usage: Use::Spend, opening: 0, archived: false }],
                 entries: vec![], rules: vec![], answers: vec![], people: vec![], write_offs: vec![], goals: vec![], budgets: vec![], rates: vec![],
-                categories: categories.map(|n| Category { id: n.to_lowercase(), name: n.into(), income: n == "Salary" }).into(),
+                categories: categories.map(|n| Category { id: n.to_lowercase(), name: n.into(), income: n == "Salary", archived: false }).into(),
             },
             settings: Settings { extras: vec![], reminder: 1, quick: quick.map(|(n, a, c)| Quick { name: n.into(), amount: a * 100, category: c.into() }).into() },
             device: Device::default(),

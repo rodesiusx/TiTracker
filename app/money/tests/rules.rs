@@ -8,7 +8,7 @@ fn jan(n: u32) -> Day {
     Day::new(2027, 1, n)
 }
 fn account(id: &str, usage: Use, opening: Cents) -> Account {
-    Account { id: id.into(), name: id.into(), usage, opening }
+    Account { id: id.into(), name: id.into(), usage, opening, archived: false }
 }
 fn bill(id: &str, amount: Cents, start: Day) -> Rule {
     Rule {
@@ -286,4 +286,38 @@ fn rose_starts_at_the_first_record() {
     assert_eq!((r.first, r.last), (90, 150));
     let r = rose(&vec![None; 31], 1, 2, 310);
     assert_eq!((r.first, r.last), (0, 0));
+}
+
+#[test]
+fn search() {
+    let d = |n| Day::new(2026, 12, n);
+    let mut b = money::saved::Saved::default().book;
+    let mut add = |id: &str, e: Entry| b.entries.push(Entry { id: id.into(), ..e });
+    add("1", Entry { category: Some("food".into()), ..Entry::new(Kind::Expense, 1_250, d(3), "cash", "قَهْوة 2 مع Sara 15") });
+    add("2", Entry { note: "Café du port".into(), ..Entry::new(Kind::Expense, 123_400, d(5), "bank", "Dinner") });
+    add("3", Entry { to: Some("bank".into()), ..Entry::new(Kind::Move, 5_000, d(5), "cash", "") });
+    add("4", Entry { person: Some("p".into()), ..Entry::new(Kind::Lent, 700, d(1), "cash", "") });
+    b.people.push(Person { id: "p".into(), name: "أحمد".into(), due: None });
+    let found = |f: Filter| b.find(&f).iter().map(|e| e.id.clone()).collect::<Vec<_>>().join(" ");
+    let text = |t: &str| found(Filter { text: t.into(), ..Filter::default() });
+    assert_eq!(text(""), "3 2 1 4");
+    for (typed, ids) in [("قهوه", "1"), ("sara قهوة", "1"), ("١٥", "1"), ("12.50", "1"), ("food", "1"), ("cafe", "2"), ("1,234", "2"), ("1234", "2"), ("احمد", "4"), ("sara dinner", "")] {
+        assert_eq!(text(typed), ids, "{typed}");
+    }
+    assert_eq!(found(Filter { account: Some("bank".into()), ..Filter::default() }), "3 2");
+    assert_eq!(found(Filter { group: Some(Group::Debt), ..Filter::default() }), "4");
+    assert_eq!(found(Filter { from: Some(d(3)), to: Some(d(3)), ..Filter::default() }), "1");
+    assert_eq!(found(Filter { category: Some("food".into()), group: Some(Group::Income), ..Filter::default() }), "");
+}
+
+#[test]
+fn hide_an_account() {
+    let today = Day::new(2027, 1, 10);
+    let mut b = money::saved::Saved::default().book;
+    assert_eq!(b.in_use("cash", today), Some(InUse::Last));
+    b.accounts.push(account("bank", Use::Spend, 100));
+    assert_eq!(b.in_use("bank", today), Some(InUse::Money(100)));
+    assert_eq!(b.in_use("cash", today), None);
+    b.rules.push(Rule { id: "r".into(), income: false, name: "Rent".into(), amount: 5, account: "cash".into(), category: None, unit: Some(Unit::Month), every: 1, start: today, end: None, counts: false, made_on: today });
+    assert_eq!(b.in_use("cash", today), Some(InUse::Plans));
 }

@@ -20,6 +20,7 @@ pub enum Page {
     Extras,
     Extra(Extra),
     Settings,
+    Search,
     Examples,
 }
 
@@ -55,6 +56,7 @@ impl Page {
             ("more", Some("months")) => Page::Months,
             ("more", Some("extras")) => Page::Extras,
             ("more", Some("settings")) => Page::Settings,
+            ("more", Some("search")) => Page::Search,
             ("more", Some("examples")) => Page::Examples,
             ("more", Some(name)) => Extra::ALL.iter().find(|e| e.1 == name).map_or(Page::More, |e| Page::Extra(e.0)),
             _ => Page::Today,
@@ -71,6 +73,8 @@ pub enum Sheet {
     Goal(Option<String>),
     Budget(Option<String>),
     NewAccount(Use),
+    EditAccount(String),
+    Categories,
     /// Count the cash, or type today's value.
     Count(String),
     Quick,
