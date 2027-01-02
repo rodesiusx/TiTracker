@@ -1,7 +1,7 @@
 //! The sheets that open over a page: add an entry, a planned item, a goal, and so on.
 use crate::app::{App, Draft, Feature, Sheet, app};
 use crate::device::new_id;
-use crate::pages::agreement_text;
+use crate::pages::{agreement_text, ask};
 use crate::parts::{amount, choice, icon, list, seg};
 use crate::words as w;
 use leptos::html::Dialog;
@@ -32,7 +32,7 @@ fn Window(sheet: Sheet) -> impl IntoView {
         Sheet::Why => w::why(),
         Sheet::ChangeAmount(_) => w::change_amount(),
         Sheet::Planned(None) => w::add_bill(),
-        Sheet::Planned(Some(_)) => w::bill(),
+        Sheet::Planned(Some(_)) | Sheet::Ask(_) => w::bill(),
         Sheet::Goal(None) => w::add_goal(),
         Sheet::Goal(_) => w::goal(),
         Sheet::Budget(None) => w::add_budget(),
@@ -44,12 +44,16 @@ fn Window(sheet: Sheet) -> impl IntoView {
         Sheet::Quick => w::quick(),
         Sheet::Agreement => w::the_agreement(),
     };
-    let reads = matches!(sheet, Sheet::Why | Sheet::Categories | Sheet::Quick | Sheet::Agreement);
+    let reads = matches!(sheet, Sheet::Why | Sheet::Ask(_) | Sheet::Categories | Sheet::Quick | Sheet::Agreement);
     let body = match sheet {
         Sheet::Entry(d) => view! { <EntryForm draft=d/> }.into_any(),
         Sheet::Why => why(app),
         Sheet::ChangeAmount(o) => change_amount(app, o),
         Sheet::Planned(o) => view! { <PlannedForm item=o/> }.into_any(),
+        Sheet::Ask(o) => view! {
+            <div class="asks">{ask(app, &o)}</div>
+            <button type="button" class="lk" on:click=move |_| app.open(Sheet::Planned(Some(o.clone())))>{w::change_bill()}</button>
+        }.into_any(),
         Sheet::Goal(id) => goal(app, id),
         Sheet::Budget(c) => budget(app, c),
         Sheet::NewAccount(usage) => new_account(app, usage),
@@ -348,7 +352,7 @@ fn EntryForm(draft: Draft) -> impl IntoView {
             let id = new_id();
             app.close();
             app.change(w::will_ask(), |b| b.rules.push(Rule {
-                id, income, name: text, amount: cents, account: from, category: cat, unit: None, every: 1, start: day, end: None, counts: income && counts.get_untracked(), made_on: today,
+                id, income, name: text, amount: cents, account: from, category: cat, unit: None, every: 1, start: day, end: None, counts: income && counts.get_untracked(), made_on: today, reminder: None,
             }));
             return Ok(());
         }
@@ -485,6 +489,13 @@ fn PlannedForm(item: Option<Occurrence>) -> impl IntoView {
     let income = RwSignal::new(rule.as_ref().is_some_and(|r| r.income));
     let unit = text(|r| w::unit(r.unit).into(), "month");
     let every = text(|r| r.every.to_string(), "1");
+    let end = text(|r| r.end.map_or(String::new(), |d| d.to_string()), "");
+    let remind = text(|r| r.reminder.map_or(String::new(), |n| n.to_string()), "");
+    let reminders = move || {
+        let usual = if unit.get().is_empty() { (String::new(), w::off().to_string()) } else { (String::new(), w::as_settings(app.reminder.get())) };
+        let own = (if unit.get().is_empty() { 1 } else { 0 })..=2;
+        [usual].into_iter().chain(own.map(|n| (n.to_string(), w::days_before(n).to_string()))).collect::<Vec<_>>()
+    };
     let units = w::repeat().map(|(a, b)| (a.to_string(), b.to_string())).to_vec();
     let cats = b.clone();
     let places = accounts(&b, None, &account.get_untracked());
@@ -498,6 +509,10 @@ fn PlannedForm(item: Option<Occurrence>) -> impl IntoView {
         {field(w::name_(), "text", name)}
         {(!answered).then(|| view! { <div class="two">{field(w::its_day(), "date", start)}{pick(w::repeats(), unit, units)}{move || (!unit.get().is_empty()).then(|| amount_field(w::every_n(), every))}</div> })}
         <div class="two">{pick(w::account(), account, places)}{move || pick(w::category(), category, categories(&cats, income.get(), &category.get_untracked()))}</div>
+        <div class="two">
+            {move || app.notifications.get().then(|| pick(w::remind_one(), remind, reminders()))}
+            {move || (!unit.get().is_empty()).then(|| field(w::until(), "date", end))}
+        </div>
     }.into_any();
     let extra = item.map(|o| {
         let id = o.rule.clone();
@@ -522,11 +537,17 @@ fn PlannedForm(item: Option<Occurrence>) -> impl IntoView {
         let name = name_of(name)?;
         let start = Day::parse(&start.get_untracked()).filter(|d| *d >= Day::new(2000, 1, 1)).ok_or(w::need_date())?;
         let every = every.get_untracked().parse::<u32>().ok().filter(|n| (1..=99).contains(n)).ok_or(w::need_1_99())?;
+        // The days that have an answer stay inside.
+        let last = rule.as_ref().and_then(|r| b.answers.iter().filter_map(|a| a.occurrence.strip_prefix(&format!("{}:", r.id)).and_then(Day::parse)).max());
+        let end = match (unit.get_untracked().as_str(), end.get_untracked().as_str()) {
+            ("", _) | (_, "") => None,
+            (_, d) => Some(Day::parse(d).filter(|d| *d >= start && last.is_none_or(|l| *d >= l)).ok_or(w::need_end())?),
+        };
         let new = Rule {
             id: rule.as_ref().map_or_else(new_id, |r| r.id.clone()),
             income: income.get_untracked(), name, amount: cents, account: account.get_untracked(), category: Some(category.get_untracked()),
             unit: match unit.get_untracked().as_str() { "day" => Some(Unit::Day), "week" => Some(Unit::Week), "month" => Some(Unit::Month), "year" => Some(Unit::Year), _ => None },
-            every, start, end: rule.as_ref().and_then(|r| r.end),
+            every, start, end, reminder: remind.get_untracked().parse().ok(),
             counts: income.get_untracked(), made_on: rule.as_ref().map_or(today, |r| r.made_on),
         };
         app.asked_unusual.set(true);

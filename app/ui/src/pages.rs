@@ -1,4 +1,5 @@
 use crate::app::{App, Draft, Feature, Look, Page, SHAPES, Sheet, app};
+use crate::device;
 use crate::parts::*;
 use crate::sample::Sample;
 use crate::sheets::{field, pick};
@@ -70,8 +71,10 @@ pub fn Top() -> impl IntoView {
         _ => Some("#/more"),
     };
     let soon = move || {
-        let day = app.today.get().add(app.reminder.get() as i32);
-        app.view.with(|b| b.occurrences(day)).iter().any(|o| o.settled_on.is_none())
+        let (today, usual) = (app.today.get(), app.reminder.get());
+        app.notifications.get() && app.view.with(|b| {
+            b.occurrences(today).iter().any(|o| o.settled_on.is_none()) || b.notices(today.add(-2), today, usual).iter().any(|n| n.early)
+        })
     };
     let dark = move || app.is_dark();
     view! {
@@ -234,11 +237,11 @@ fn entry_row(b: &Book, e: &Entry, inside: Option<&str>, under: Under) -> AnyView
 // ---- home: what do I have, what came in, what went out? ----
 
 /// What is waiting and what is paid this month. What was due before and has no answer also waits.
+/// What waits until the end of the month, and what was paid in it.
 fn bills_of(app: App) -> (Vec<Occurrence>, Vec<Occurrence>) {
     let month = app.now.get().period;
     app.view.with(|b| {
-        let (waiting, done): (Vec<_>, Vec<_>) = b.occurrences(month.to).into_iter().partition(|o| o.settled_on.is_none());
-        (waiting, done.into_iter().filter(|o| o.due >= month.from && b.answers.iter().any(|a| a.added && a.occurrence == o.id)).collect())
+        (b.occurrences(month.to).into_iter().filter(|o| o.settled_on.is_none()).collect(), b.paid(month))
     })
 }
 
@@ -349,20 +352,16 @@ fn balance() -> AnyView {
 fn question() -> Option<AnyView> {
     let app = app();
     let today = app.today.get();
-    let due = app.has(Feature::Bills).then(|| app.view.with(|b| b.occurrences(today)).into_iter().find(|o| o.settled_on.is_none())).flatten();
-    if let Some(o) = due {
-        let (add, not, change) = (o.clone(), o.clone(), o.clone());
-        return Some(view! {
-            <section class="card question">
-                <p>{w::ask(&o.name, o.amount, o.income)}</p>
-                {(o.due < today).then(|| view! { <small>{w::due(o.due, today)}</small> })}
-                <div class="two-b">
-                    <button type="button" class="add" on:click=move |_| app.answer(&add, Some(add.amount))>{if o.income { w::got_it() } else { w::paid_it() }}</button>
-                    <button type="button" class="sm" on:click=move |_| app.answer(&not, None)>{w::not_this_time()}</button>
-                    <button type="button" class="sm" on:click=move |_| app.open(Sheet::ChangeAmount(change.clone()))>{w::change_amount()}</button>
-                </div>
-            </section>
-        }.into_any());
+    let due: Vec<_> = if app.has(Feature::Bills) { app.view.with(|b| b.occurrences(today)).into_iter().filter(|o| o.settled_on.is_none()).collect() } else { vec![] };
+    if let [o] = &due[..] {
+        return Some(view! { <section class="card question">{ask(app, o)}</section> }.into_any());
+    }
+    if !due.is_empty() {
+        let boxes = due.iter().take(3).map(|o| bill_box(app, o)).collect_view();
+        return Some(card(&w::wait_for_you(due.len()), "question", (due.len() > 3).then(|| see_all("bills")), view! { <div>{boxes}</div>{pay_all(app, &due)} }));
+    }
+    if app.must_ask() {
+        return Some(allow_card(app));
     }
     let v = app.now.get();
     if app.has(Feature::Forecast) && app.has(Feature::Bills) && today == v.period.from && !app.asked_unusual.get() {
@@ -391,6 +390,37 @@ fn question() -> Option<AnyView> {
             </section>
         }.into_any()
     })
+}
+
+/// "Did you pay it?" and its three answers.
+pub fn ask(app: App, o: &Occurrence) -> AnyView {
+    let (add, not, change, income) = (o.clone(), o.clone(), o.clone(), o.income);
+    let today = app.today.get_untracked();
+    view! {
+        <p>{w::ask(&o.name, o.amount, income)}</p>
+        {(o.due != today).then(|| view! { <small>{w::due(o.due, today)}</small> })}
+        <div class="two-b">
+            <button type="button" class="add" on:click=move |_| { app.close(); app.answer(&add, Some(add.amount)) }>{if income { w::got_it() } else { w::paid_it() }}</button>
+            <button type="button" class="sm" on:click=move |_| { app.close(); app.answer(&not, None) }>{w::not_this_time()}</button>
+            <button type="button" class="sm" on:click=move |_| app.open(Sheet::ChangeAmount(change.clone()))>{w::change_amount()}</button>
+        </div>
+    }.into_any()
+}
+fn pay_all(app: App, due: &[Occurrence]) -> Option<AnyView> {
+    let due: Vec<_> = due.iter().filter(|o| !o.income).cloned().collect();
+    (due.len() > 1).then(|| view! { <button type="button" class="sm" on:click=move |_| app.pay_all(&due)>{w::paid_all()}</button> }.into_any())
+}
+/// Says why before the phone asks.
+fn allow_card(app: App) -> AnyView {
+    view! {
+        <section class="card question">
+            <p>{w::why_allow()}</p>
+            <div class="two-b">
+                <button type="button" class="add" on:click=move |_| device::allow()>{w::allow()}</button>
+                <button type="button" class="sm" on:click=move |_| app.notifications.set(false)>{w::no_notices()}</button>
+            </div>
+        </section>
+    }.into_any()
 }
 
 /// Opens the move, already filled in. Without an account for it, makes one first.
@@ -576,7 +606,7 @@ fn Bills() -> impl IntoView {
         let later: Vec<_> = app.view.with(|b| {
             let mut seen: Vec<String> = waiting.iter().map(|o| o.rule.clone()).collect();
             b.occurrences(today.add(370)).into_iter().filter(|o| {
-                let new = o.due > month.to && o.settled_on.is_none() && !seen.contains(&o.rule) && !done.iter().any(|d| d.rule == o.rule);
+                let new = o.due > month.to && o.settled_on.is_none() && !seen.contains(&o.rule);
                 if new {
                     seen.push(o.rule.clone());
                 }
@@ -584,13 +614,13 @@ fn Bills() -> impl IntoView {
             }).collect()
         });
         let boxes = |l: &[Occurrence]| l.iter().map(|o| bill_box(app, o)).collect_view();
-        let due: Vec<_> = waiting.iter().filter(|o| o.due <= today && !o.income).cloned().collect();
-        let pay_all = (due.len() > 1).then(|| view! { <button type="button" class="sm" on:click=move |_| app.pay_all(&due)>{w::paid_all()}</button> });
+        let due: Vec<_> = waiting.iter().filter(|o| o.due <= today).cloned().collect();
         let none = waiting.is_empty() && done.is_empty() && later.is_empty();
         view! {
+            {app.must_ask().then(|| allow_card(app))}
             {sum(w::not_paid(), left)}
             {if none { hint(w::no_bills()) } else if waiting.is_empty() { hint(w::none_left()) } else { boxes(&waiting).into_any() }}
-            {pay_all}
+            {pay_all(app, &due)}
             {add_button(w::add_bill(), Sheet::Planned(None))}
             {(!done.is_empty()).then(|| view! { <h3>{w::paid()}</h3>{boxes(&done)} })}
             {(!later.is_empty()).then(|| view! { <h3>{w::later()}</h3>{boxes(&later)} })}
@@ -945,7 +975,14 @@ fn system_settings() -> AnyView {
         let day = (start() as i32 + n).clamp(1, 28) as u32;
         app.change(w::saved(), move |b| b.start_day = day);
     };
-    let remind = move || app.has(Feature::Bills).then(|| setting(w::remind(), seg(w::remind(), "", [(0, w::off()), (1, w::day_1()), (2, w::day_2())].map(|(n, text)| choice(text, move || app.reminder.get() == n, move || app.reminder.set(n))).into())));
+    let yes_no = |name: &'static str, on: RwSignal<bool>| setting(name, seg(name, "", [(false, w::off()), (true, w::on())].map(|(x, text)| choice(text, move || on.get() == x, move || on.set(x))).into()));
+    let remind = move || app.has(Feature::Bills).then(|| view! {
+        {yes_no(w::notifications(), app.notifications)}
+        {app.notifications.get().then(|| view! {
+            {setting(w::remind(), seg(w::remind(), "", [0, 1, 2].map(|n| choice(w::days_before(n), move || app.reminder.get() == n, move || app.reminder.set(n))).into()))}
+            {yes_no(w::hide_names(), app.hide)}
+        })}
+    });
     let link = |name: &'static str, act: Callback<()>| view! { <li><button type="button" class="sr" on:click=move |_| act.run(())><span>{name}</span>{icon("next", "flip")}</button></li> }.into_any();
     let agreed = app.agreed.get_untracked().map_or(String::new(), w::agreed_on);
     view! {

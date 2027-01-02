@@ -27,10 +27,10 @@ fn main() {
 fn Root(app: App) -> impl IntoView {
     provide_context(app);
     // The day changes at midnight, and may have changed while the app was away.
-    let _ = window_event_listener(ev::focus, move |_| app.check_day());
-    let _ = window_event_listener(ev::visibilitychange, move |_| app.check_day());
+    let _ = window_event_listener(ev::focus, move |_| app.came_back());
+    let _ = window_event_listener(ev::visibilitychange, move |_| app.came_back());
     let _ = window_event_listener(ev::resize, move |_| app.measure());
-    set_interval(move || { app.check_day(); app.measure() }, std::time::Duration::from_secs(10));
+    set_interval(move || { app.came_back(); app.measure() }, std::time::Duration::from_secs(10));
 
     let _ = window_event_listener(ev::hashchange, move |_| {
         app.page.set(Page::parse(&window().location().hash().unwrap_or_default()));

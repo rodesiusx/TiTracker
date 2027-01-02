@@ -169,7 +169,8 @@ small { font-size: 0.8125rem; color: var(--mut); }
 .p .fp .card > .add { align-self: stretch; }
 .two-b { display: flex; flex-wrap: wrap; gap: 10px; }
 .two-b button { flex: 1 1 auto; }
-.question p { font-weight: 500; font-size: 1rem; }
+.asks { display: flex; flex-direction: column; gap: 10px; }
+.question p, .asks p { font-weight: 500; font-size: 1rem; }
 .question { border: 1.5px solid var(--acc); }
 .start { background: var(--soft); }
 .none { color: var(--mut); padding: 8px 0; }

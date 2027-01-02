@@ -28,7 +28,7 @@ fn everything_comes_back() {
     b.accounts.push(Account { id: "a".into(), name: "Savings".into(), usage: Use::Save, opening: 5, archived: true });
     b.entries.push(Entry { id: "1".into(), category: Some("food".into()), note: "x'); DROP TABLE item; --".into(), ..Entry::new(Kind::Expense, 1_250, day, "cash", "قهوة 2 مع Sara 15") });
     b.entries.push(Entry { id: "2".into(), ..Entry::new(Kind::Expense, 100, day, "cash", "B") });
-    b.rules.push(Rule { id: "r".into(), income: false, name: "Gym".into(), amount: 15_000, account: "cash".into(), category: None, unit: Some(Unit::Month), every: 1, start: day, end: None, counts: false, made_on: day });
+    b.rules.push(Rule { id: "r".into(), income: false, name: "Gym".into(), amount: 15_000, account: "cash".into(), category: None, unit: Some(Unit::Month), every: 1, start: day, end: None, counts: false, made_on: day , reminder: None });
     b.answers.push(Answer { occurrence: format!("r:{day}"), on: day, added: false });
     b.people.push(Person { id: "p".into(), name: "Sara".into(), due: Some(day) });
     b.write_offs.push(WriteOff { person: "p".into(), date: day, amount: 7 });

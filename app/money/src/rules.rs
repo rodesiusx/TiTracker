@@ -24,6 +24,14 @@ pub struct Occurrence {
     pub settled_on: Option<Day>,
 }
 
+/// A word from the app on a day: the question on the day itself, or the reminder before it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notice {
+    pub on: Day,
+    pub early: bool,
+    pub item: Occurrence,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Aside {
     pub target: Cents,
@@ -163,6 +171,38 @@ impl Book {
             }
         }
         out.sort_by(|a, b| a.due.cmp(&b.due).then_with(|| a.id.cmp(&b.id)));
+        out
+    }
+
+    /// What to say from one day to another about what has no answer yet.
+    pub fn notices(&self, from: Day, to: Day, usual: u32) -> Vec<Notice> {
+        let mut out = Vec::new();
+        for item in self.occurrences(to.add(2)).into_iter().filter(|o| o.settled_on.is_none()) {
+            let before = self.rules.iter().find(|r| r.id == item.rule).map_or(0, |r| r.days_before(usual)) as i32;
+            if before > 0 {
+                out.push(Notice { on: item.due.add(-before), early: true, item: item.clone() });
+            }
+            out.push(Notice { on: item.due, early: false, item });
+        }
+        out.retain(|n| from <= n.on && n.on <= to);
+        out.sort_by_key(|n| n.on);
+        out
+    }
+
+    /// The planned items whose money moved in these days, as it really moved.
+    pub fn paid(&self, in_days: Period) -> Vec<Occurrence> {
+        let mut out: Vec<_> = self.entries.iter().filter(|e| in_days.from <= e.date && e.date <= in_days.to).filter_map(|e| {
+            let id = e.planned.clone()?;
+            let (rule, due) = id.rsplit_once(':')?;
+            let (rule, due) = (rule.to_string(), Day::parse(due)?);
+            let old = self.rules.iter().find(|r| r.id == rule);
+            Some(Occurrence {
+                income: e.kind == Kind::Income, name: if e.name.is_empty() { old.map_or(String::new(), |r| r.name.clone()) } else { e.name.clone() },
+                amount: e.amount, account: e.account.clone(), category: e.category.clone(), counts: e.counts, due,
+                made_on: old.map_or(e.date, |r| r.made_on), settled_on: Some(e.date), id, rule,
+            })
+        }).collect();
+        out.sort_by(|a, b| a.settled_on.cmp(&b.settled_on).then_with(|| a.id.cmp(&b.id)));
         out
     }
 

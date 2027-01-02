@@ -48,7 +48,7 @@ fn account(id: &str, name: &str, usage: Use, opening: Cents) -> Account {
 fn bill(id: &str, name: &str, amount: Cents, category: &str, start: Day) -> Rule {
     Rule {
         id: id.into(), income: false, name: name.into(), amount: amount * 100, account: "bank".into(), category: Some(category.into()),
-        unit: Some(Unit::Month), every: 1, start, end: None, counts: false, made_on: start.period(1).from,
+        unit: Some(Unit::Month), every: 1, start, end: None, counts: false, made_on: start.period(1).from, reminder: None,
     }
 }
 fn expense(amount: Cents, date: Day, account: &str, name: &str, category: &str) -> Entry {

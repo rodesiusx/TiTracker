@@ -13,7 +13,7 @@ fn account(id: &str, usage: Use, opening: Cents) -> Account {
 fn bill(id: &str, amount: Cents, start: Day) -> Rule {
     Rule {
         id: id.into(), income: false, name: id.into(), amount, account: "bank".into(), category: None, unit: Some(Unit::Month), every: 1,
-        start, end: None, counts: false, made_on: jan(1),
+        start, end: None, counts: false, made_on: jan(1), reminder: None,
     }
 }
 fn empty() -> Book {
@@ -278,7 +278,7 @@ fn hide_an_account() {
     b.accounts.push(account("bank", Use::Spend, 100));
     assert_eq!(b.in_use("bank", today), Some(InUse::Money(100)));
     assert_eq!(b.in_use("cash", today), None);
-    b.rules.push(Rule { id: "r".into(), income: false, name: "Rent".into(), amount: 5, account: "cash".into(), category: None, unit: Some(Unit::Month), every: 1, start: today, end: None, counts: false, made_on: today });
+    b.rules.push(Rule { id: "r".into(), income: false, name: "Rent".into(), amount: 5, account: "cash".into(), category: None, unit: Some(Unit::Month), every: 1, start: today, end: None, counts: false, made_on: today , reminder: None });
     assert_eq!(b.in_use("cash", today), Some(InUse::Plans));
 }
 
@@ -303,4 +303,33 @@ fn numbers_of_the_month() {
     assert_eq!(shares(&[5, 5, 5]), [34, 33, 33]);
     assert_eq!(shares(&[0, 0]), [0, 0]);
     assert_eq!(shares(&[]), [0; 0]);
+}
+
+#[test]
+fn notices() {
+    let mut b = Book { rules: vec![bill("internet", 24_900, jan(5)), Rule { unit: None, ..bill("trip", 50_000, jan(20)) }], ..empty() };
+    let all = |b: &Book, from: u32, to: &str, usual| b.notices(jan(from), d(to), usual).iter().map(|n| format!("{} {}{}", n.on, n.item.rule, if n.early { " early" } else { "" })).collect::<Vec<_>>();
+    assert_eq!(all(&b, 1, "2027-02-05", 1), ["2027-01-04 internet early", "2027-01-05 internet", "2027-01-20 trip", "2027-02-04 internet early", "2027-02-05 internet"]);
+    // Two days before, over the end of a month and with the last day just outside.
+    assert_eq!(all(&b, 5, "2027-02-03", 2), ["2027-01-05 internet", "2027-01-20 trip", "2027-02-03 internet early"]);
+    assert_eq!(all(&b, 5, "2027-02-05", 0), ["2027-01-05 internet", "2027-01-20 trip", "2027-02-05 internet"]);
+    // Each item can have its own, and what was answered says nothing.
+    b.rules[0].reminder = Some(0);
+    b.rules[1].reminder = Some(2);
+    b.answers.push(Answer { occurrence: "internet:2027-01-05".into(), on: jan(1), added: false });
+    assert_eq!(all(&b, 1, "2027-02-05", 1), ["2027-01-18 trip early", "2027-01-20 trip", "2027-02-05 internet"]);
+}
+
+#[test]
+fn paid_is_what_really_moved() {
+    let mut b = example();
+    // A new price changes what waits, not what was paid.
+    b.rules[0].amount = 30_000;
+    let january = Period { from: jan(1), to: jan(31) };
+    assert_eq!(b.paid(january).iter().map(|o| (o.name.as_str(), o.amount, o.due, o.settled_on)).collect::<Vec<_>>(), [("Internet", 24_900, jan(5), Some(jan(5)))]);
+    assert_eq!(b.occurrences(d("2027-02-05")).last().unwrap().amount, 30_000);
+    // A bill of December paid in January is in January.
+    b.entries.push(Entry { planned: Some("rent:2026-12-30".into()), ..Entry::new(Kind::Expense, 9_000, jan(2), "bank", "") });
+    assert_eq!(b.paid(january)[0].due, d("2026-12-30"));
+    assert!(b.paid(Period { from: d("2026-12-01"), to: d("2026-12-31") }).is_empty());
 }

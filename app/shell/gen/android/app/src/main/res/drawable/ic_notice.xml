@@ -1,0 +1,4 @@
+<!-- The T of the app. Android wants it in one colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="40" android:viewportHeight="40">
+    <path android:fillColor="#FFF" android:pathData="M4 6h32v7H4zM8 27h6v8H8zM17 22h6v13h-6zM26 17h6v18h-6z" />
+</vector>

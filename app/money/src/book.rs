@@ -112,6 +112,14 @@ pub struct Rule {
     pub end: Option<Day>,
     pub counts: bool,
     pub made_on: Day,
+    /// Days before, 0 is off. `None` follows the settings.
+    pub reminder: Option<u32>,
+}
+impl Rule {
+    /// How many days before its day it reminds. An item of one time does it only when asked.
+    pub fn days_before(&self, usual: u32) -> u32 {
+        self.reminder.unwrap_or(if self.unit.is_some() { usual } else { 0 })
+    }
 }
 
 /// The user answered a planned item: added, or not this time.

@@ -2,6 +2,8 @@
 //!
 //! probe first <port> <folder>   a new app: agree, type cash, add one expense in Arabic with numbers, choose navy, round buttons, a floating menu and Arabic
 //! probe again <port> <folder>   after a restart: all of it must still be there
+//! probe bill <port> <folder>    a bill in two days, with the notifications allowed
+//! probe opened <port> <folder>  after a touch on its notification: the question of that bill is open, and it is paid
 //!
 //! Finger and keyboard go through adb when ANDROID is set to the density of the screen.
 use serde_json::{Value, json};
@@ -139,6 +141,24 @@ impl App {
         sleep(Duration::from_millis(500));
     }
 
+    /// The finger on a button of Android itself, outside the page.
+    fn touch_outside(&mut self, what: &str) {
+        let start = Instant::now();
+        loop {
+            adb(&["shell", "uiautomator", "dump", "/sdcard/screen.xml"]);
+            let screen = String::from_utf8_lossy(&adb(&["shell", "cat", "/sdcard/screen.xml"])).to_string();
+            let bounds = screen.split("<node").find(|n| n.contains(what)).and_then(|n| n.split("bounds=\"").nth(1)).and_then(|b| b.split('"').next().map(String::from));
+            if let Some(b) = bounds {
+                let n: Vec<u32> = b.split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse().ok()).collect();
+                adb(&["shell", "input", "tap", &((n[0] + n[2]) / 2).to_string(), &((n[1] + n[3]) / 2).to_string()]);
+                println!("ok   touched {what}");
+                return;
+            }
+            assert!(start.elapsed() < Duration::from_secs(40), "{what} is not on the screen");
+            sleep(Duration::from_secs(1));
+        }
+    }
+
     /// A picture of the whole screen, not only of the page.
     fn shot(&mut self, name: &str) {
         self.shots += 1;
@@ -176,7 +196,7 @@ const SAVE: &str = "//dialog//button[@type='submit']";
 
 fn main() {
     let a: Vec<String> = env::args().collect();
-    let [_, step, port, folder] = a.as_slice() else { panic!("probe first|again <port> <folder>") };
+    let [_, step, port, folder] = a.as_slice() else { panic!("probe first|again|bill|opened <port> <folder>") };
     std::fs::create_dir_all(folder).expect("folder");
     let mut app = App::connect(port, folder);
     let start = Instant::now();
@@ -242,6 +262,38 @@ fn main() {
         app.touch(&button("العربية"));
         app.see("//div[@dir='rtl']");
         app.shot("settings-navy-arabic");
+    } else if step == "bill" {
+        app.touch(&link("settings"));
+        app.touch(&button("English"));
+        app.see(&has("Hide the name and amount in notifications"));
+        app.shot("settings");
+        app.touch(&link("bills"));
+        app.touch(&button("Add a bill"));
+        app.touch(AMOUNT);
+        app.write("249");
+        app.touch("//dialog//label[span='Name']/input");
+        app.write("Internet");
+        // The day wheel of each system is its own, so the day is written in the field.
+        app.ask("Runtime.evaluate", json!({ "expression": "(() => { const i = document.querySelector('dialog input[type=date]'), d = new Date(); d.setDate(d.getDate() + 2); i.valueAsDate = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); i.dispatchEvent(new Event('input', { bubbles: true })); })()" })).expect("day");
+        app.shot("bill");
+        app.touch(SAVE);
+        app.see("//main//*[contains(text(),'Internet')]");
+        if phone {
+            app.see(&has("To remind you of your bills while it is closed"));
+            app.shot("why");
+            app.touch(&button("Allow notifications"));
+            app.shot("android-asks");
+            app.touch_outside("permission_allow_button\"");
+            sleep(Duration::from_secs(2));
+            assert!(app.place(&button("Allow notifications")).is_err(), "it still asks");
+        }
+        app.shot("bills");
+    } else if step == "opened" {
+        app.see("//dialog//p[contains(.,'Internet') and contains(.,'Did you pay it?')]");
+        app.shot("question");
+        app.touch("//dialog//button[normalize-space()='I paid it']");
+        app.see("//main//*[contains(@class,'ok')]//*[contains(text(),'Internet')]");
+        app.shot("paid");
     } else {
         app.see(&row);
         app.see("//div[contains(@class,'app d2') and contains(@class,'btn-pill') and contains(@class,'menu-float') and @dir='rtl']");

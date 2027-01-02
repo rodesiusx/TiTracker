@@ -251,7 +251,11 @@ phrases! {
     over_have_: "صرفت {x} أكثر مما عندك.", "Vous avez dépensé {x} de plus que ce que vous avez.", "You spent {x} more than you have.";
     short_: "ينقصك {x} للفواتير حتى {y}.", "Il vous manque {x} pour les factures jusqu’au {y}.", "You are {x} short for the bills until {y}.";
     ask_: "{x}، {y}. هل دفعتها؟", "{x}, {y}. C’est payé ?", "{x}, {y}. Did you pay it?";
-    ask_income_: "{x}، {y}. هل وصلك؟", "{x}, {y}. C’est arrivé ?", "{x}, {y}. Did you get it?";
+    ask_income_: "{x}، {y}. هل وصلك؟", "{x}, {y}. C’est arrivé ?", "{x}, {y}. Did it come in?";
+    title_: "{x}، {y}", "{x}, {y}", "{x}, {y}";
+    on_day_: "يوم {x}.", "Le {x}.", "On {x}.";
+    as_settings_: "مثل الإعدادات: {x}", "Comme les réglages : {x}", "Like the settings: {x}";
+    wait_: "{x} تنتظر جوابك", "{x} attendent votre réponse", "{x} wait for your answer";
     aside_: "هل تضع {x} جانبا في {y}؟", "Mettre {x} de côté dans {y} ?", "Set aside {x} in {y}?";
     aside_part_: "يمكنك الآن وضع {x} جانبا، من أصل {y}.", "Vous pouvez mettre {x} de côté maintenant, sur {y}.", "You can set aside {x} now, of {y}.";
 }
@@ -269,6 +273,29 @@ pub fn short_bills(c: Cents, to: Day) -> String {
 }
 pub fn ask(what: &str, c: Cents, income: bool) -> String {
     if income { ask_income_(&name(what), &amount(c)) } else { ask_(&name(what), &amount(c)) }
+}
+/// Name and amount over what to do. Hidden, it says only what kind of thing it is.
+pub fn notice(n: &money::Notice, hide: bool) -> (String, String) {
+    let o = &n.item;
+    let title = if hide { if o.income { income() } else { bill() }.into() } else { title_(&name(&o.name), &amount(o.amount)) };
+    let text = match (n.early, o.income) {
+        (false, false) => did_you_pay().into(),
+        (false, true) => did_it_come().into(),
+        (true, _) if o.due.0 - n.on.0 == 1 => is_tomorrow().into(),
+        _ => on_day_(&day_month(o.due), ""),
+    };
+    (title, text)
+}
+pub fn as_settings(days: u32) -> String {
+    as_settings_(days_before(days), "")
+}
+pub fn days_before(n: u32) -> &'static str {
+    match n { 0 => off(), 1 => day_1(), _ => day_2() }
+}
+/// How many wait: 2, or 3 and more.
+pub fn wait_for_you(n: usize) -> String {
+    let n = match (lang(), n) { (0, 2) => "فاتورتان".into(), (0, 3..=10) => format!("{n} فواتير"), (0, _) => format!("{n} فاتورة"), (1, _) => format!("{n} éléments"), _ => format!("{n} items") };
+    wait_(&n, "")
 }
 pub fn set_aside(c: Cents, all: Cents, place: Option<&str>, usage: Use) -> String {
     let place = place.map_or_else(|| if usage == Use::Save { savings_word() } else { investment() }.to_string(), name);
@@ -395,7 +422,7 @@ words! {
     paid: "دفعتها", "Payées", "Paid";
     later: "بعد هذا الشهر", "Après ce mois-ci", "After this month";
     paid_it: "دفعتها", "Payée", "I paid it";
-    got_it: "وصلتني", "Reçu", "I got it";
+    got_it: "وصلتني", "Reçu", "It came in";
     its_day: "اليوم", "Jour", "Day";
     repeats: "تتكرر", "Se répète", "Repeats";
     every_n: "كل (عدد)", "Tous les (nombre)", "Every (number)";
@@ -655,12 +682,25 @@ words! {
     light: "فاتح", "Clair", "Light";
     dark: "داكن", "Sombre", "Dark";
     month_start: "يبدأ الشهر يوم", "Le mois commence le", "Month starts on day";
+    notifications: "الإشعارات", "Notifications", "Notifications";
+    on: "نعم", "Oui", "On";
+    hide_names: "أخف الاسم والمبلغ في الإشعارات", "Cacher le nom et le montant dans les notifications", "Hide the name and amount in notifications";
+    did_you_pay: "هل دفعتها؟", "C’est payé ?", "Did you pay it?";
+    did_it_come: "هل وصلك؟", "C’est arrivé ?", "Did it come in?";
+    is_tomorrow: "غدا.", "C’est demain.", "It is tomorrow.";
+    why_allow: "ليذكرك التطبيق بفواتيرك وهو مغلق، يجب أن يسمح له الهاتف بالإشعارات.", "Pour vous rappeler vos factures même fermée, l’app a besoin des notifications du téléphone.", "To remind you of your bills while it is closed, the app needs notifications from the phone.";
+    allow: "اسمح بالإشعارات", "Autoriser", "Allow notifications";
+    no_notices: "لا أريدها", "Non merci", "No thanks";
+    until: "آخر يوم (اختياري)", "Dernier jour (facultatif)", "Last day (optional)";
+    need_end: "آخر يوم يجب أن يكون بعد البداية وبعد ما أجبت عنه.", "Le dernier jour doit être après le début et après ce qui a déjà une réponse.", "The last day must be after the start and after what you already answered.";
+    remind_one: "ذكرني قبل", "Me rappeler avant", "Remind me before";
+    change_bill: "تغيير الفاتورة", "Modifier la facture", "Change the bill";
     remind: "ذكرني بالفاتورة قبل", "Rappel avant une facture", "Remind me before a bill";
     day_1: "يوم", "1 jour", "1 day";
     day_2: "يومين", "2 jours", "2 days";
     usual_amount: "المبلغ المعتاد", "Montant habituel", "Usual amount";
     add_button: "أضف زرا", "Ajouter un bouton", "Add a button";
-    later_settings: "المزامنة والنسخة الاحتياطية وكلمة السر والإشعارات تأتي في الخطوات القادمة.", "Synchro, sauvegarde, mot de passe et notifications arrivent dans les prochaines étapes.", "Sync, backup, password and notifications come in the next steps.";
+    later_settings: "المزامنة والنسخة الاحتياطية وكلمة السر تأتي في الخطوات القادمة.", "Synchro, sauvegarde et mot de passe arrivent dans les prochaines étapes.", "Sync, backup and password come in the next steps.";
 }
 phrases! { delete_this_: "حذف {x}", "Supprimer {x}", "Delete {x}"; }
 pub fn delete_this(s: &str) -> String {

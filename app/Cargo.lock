@@ -4150,10 +4150,12 @@ name = "ttracker"
 version = "0.1.0"
 dependencies = [
  "money",
+ "serde",
  "serde_json",
  "store",
  "tauri",
  "tauri-build",
+ "windows",
 ]
 
 [[package]]
@@ -4164,6 +4166,7 @@ dependencies = [
  "js-sys",
  "leptos",
  "money",
+ "serde",
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",

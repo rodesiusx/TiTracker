@@ -43,8 +43,7 @@ jobs:
           $key = 'HKLM:/SOFTWARE/Policies/Microsoft/Edge/WebView2/AdditionalBrowserArguments'
           $null = New-Item $key -Force
           $null = New-ItemProperty $key -Name '*' -Value '--remote-debugging-port=9222' -Force
-          foreach ($step in 'first', 'again') {
-            $app = Start-Process $exe -PassThru
+          function Use-App($step, $app) {
             ./target/debug/probe $step 9222 "$env:RUNNER_TEMP/shots/$step"
             if ($LASTEXITCODE) {
               Get-CimInstance Win32_Process | Where-Object Name -match 'webview|ttracker' | Select-Object -First 3 Name, CommandLine | Format-List | Out-String -Width 900
@@ -54,6 +53,16 @@ jobs:
             if (-not $app.WaitForExit(10000)) { throw 'the window did not close' }
             Start-Sleep 3
           }
+          foreach ($step in 'first', 'again', 'bill') { Use-App $step (Start-Process $exe -PassThru) }
+          # The app is closed. Windows must have the plan, show it on the day, and open the right bill.
+          powershell -NoProfile -File probe/windows.ps1 "$env:RUNNER_TEMP/shots/notices"
+          if ($LASTEXITCODE) { exit 1 }
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 6
+          Start-Process (Get-Content "$env:RUNNER_TEMP/link.txt")
+          Start-Sleep 3
+          if (@(Get-Process | Where-Object Path -eq $exe).Count -ne 1) { throw 'the app opened twice' }
+          Use-App 'opened' $app
       - &log
         name: Pictures in the log
         if: always()

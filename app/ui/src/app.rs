@@ -128,6 +128,8 @@ pub enum Sheet {
     Why,
     ChangeAmount(Occurrence),
     Planned(Option<Occurrence>),
+    /// The question about one item, from its notification.
+    Ask(Occurrence),
     Goal(Option<String>),
     Budget(Option<String>),
     NewAccount(Use),
@@ -181,6 +183,10 @@ pub struct App {
     pub quick: RwSignal<Vec<Quick>>,
     /// Days before a bill, 0 is off.
     pub reminder: RwSignal<u32>,
+    pub notifications: RwSignal<bool>,
+    pub hide: RwSignal<bool>,
+    /// The phone lets the app send notifications.
+    pub allowed: RwSignal<bool>,
     /// Typed in the search box.
     pub search: RwSignal<String>,
     /// The language and the currency, as places in their lists. Everything is drawn again when they change.
@@ -222,6 +228,9 @@ impl App {
             app.saved();
             app.write();
         });
+        let plan = Memo::new(move |_| app.plan());
+        Effect::new(move |_| device::plan(plan.get()));
+        app.came_back();
         app
     }
 
@@ -269,6 +278,9 @@ impl App {
             not_now: RwSignal::new(false),
             quick: RwSignal::new(settings.quick),
             reminder: RwSignal::new(settings.reminder),
+            notifications: RwSignal::new(settings.notifications),
+            hide: RwSignal::new(device.hide),
+            allowed: RwSignal::new(device::allowed()),
             search: RwSignal::new(String::new()),
             lang: RwSignal::new(device.lang),
             look: RwSignal::new(Look::named(device.look.as_deref().unwrap_or_default())),
@@ -288,12 +300,12 @@ impl App {
             book: self.book.get(),
             settings: Settings {
                 features: self.features.get().iter().map(|f| f.id().to_string()).collect(),
-                currency: self.words.get().1, reminder: self.reminder.get(), quick: self.quick.get(),
+                currency: self.words.get().1, notifications: self.notifications.get(), reminder: self.reminder.get(), quick: self.quick.get(),
             },
             device: Device {
                 agreed: self.agreed.get(), look: (look != Look::Purple).then(|| look.of().0.into()),
                 shape: self.shape.get().iter().zip(SHAPES).filter(|(s, all)| **s != all[0]).map(|(s, _)| s.to_string()).collect(),
-                dark: self.dark.get(), lang: self.lang.get(),
+                dark: self.dark.get(), hide: self.hide.get(), lang: self.lang.get(),
             },
         }
     }
@@ -358,10 +370,11 @@ impl App {
         });
     }
 
-    /// Moves to the new day by itself. Examples stay on their own day.
+    /// Moves to the new day by itself. Examples stay on their own day. Not while nobody looks:
+    /// a new plan takes away the notifications that show.
     pub fn check_day(self) {
         let (old, new) = (self.today.get_untracked(), device::today());
-        if old == new || !self.sample.get_untracked().is_none_or(|s| s == Sample::Now) {
+        if old == new || document().hidden() || !self.sample.get_untracked().is_none_or(|s| s == Sample::Now) {
             return;
         }
         if self.day.get_untracked() == old {
@@ -385,6 +398,38 @@ impl App {
         self.day.set(today);
         self.book.set(book);
         self.go("");
+    }
+
+    /// What the device says in the next year, also while the app is closed.
+    fn plan(self) -> device::Plan {
+        self.words.track();
+        let (today, hide) = (self.today.get(), self.hide.get());
+        let list = if self.has(Feature::Bills) && self.notifications.get() {
+            self.view.with(|b| b.notices(today, today.add(370), self.reminder.get()))
+        } else {
+            vec![]
+        };
+        device::Plan::new(w::bills(), list.into_iter().take(150).map(|n| device::Notice::new(&n, w::notice(&n, hide))).collect())
+    }
+    /// The app shows again, maybe from a touch on a notification.
+    pub fn came_back(self) {
+        self.check_day();
+        if self.allowed.get_untracked() != device::allowed() {
+            self.allowed.set(device::allowed());
+        }
+        leptos::task::spawn_local(async move {
+            let Some(id) = device::opened().await else { return };
+            if self.sheet.with_untracked(Option::is_none) {
+                self.go("bills");
+            }
+            let item = self.view.with_untracked(|b| b.occurrences(self.today.get_untracked().add(370)).into_iter().find(|o| o.id == id && o.settled_on.is_none()));
+            // The step to the page closes sheets, so this one comes after it.
+            set_timeout(move || if let Some(o) = item { self.open(Sheet::Ask(o)) }, std::time::Duration::from_millis(200));
+        });
+    }
+    /// The phone must still be asked, and there is something to say.
+    pub fn must_ask(self) -> bool {
+        self.has(Feature::Bills) && self.notifications.get() && !self.allowed.get() && self.view.with(|b| !b.rules.is_empty())
     }
 
     pub fn has(self, f: Feature) -> bool {

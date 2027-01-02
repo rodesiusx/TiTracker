@@ -18,6 +18,7 @@ pub struct Settings {
     pub features: Vec<String>,
     /// 0 is the dirham, 1 the euro, 2 the dollar. Only the sign, nothing is converted.
     pub currency: usize,
+    pub notifications: bool,
     /// Days before a bill, 0 is off.
     pub reminder: u32,
     pub quick: Vec<Quick>,
@@ -33,6 +34,8 @@ pub struct Device {
     pub shape: Vec<String>,
     /// `None` follows the device.
     pub dark: Option<bool>,
+    /// Notifications here say neither the name nor the amount.
+    pub hide: bool,
     /// "ar", "fr" or "en". `None` follows the device.
     pub lang: Option<String>,
 }
@@ -71,7 +74,7 @@ impl Default for Saved {
                 entries: vec![], rules: vec![], answers: vec![], people: vec![], write_offs: vec![], goals: vec![], budgets: vec![], rates: vec![],
                 categories: categories.map(|n| Category { id: n.to_lowercase(), name: n.into(), income: n == "Salary", archived: false }).into(),
             },
-            settings: Settings { features: vec!["bills".into(), "debts".into()], currency: 0, reminder: 1, quick: quick.map(|(n, a, c)| Quick { name: n.into(), amount: a * 100, category: c.into() }).into() },
+            settings: Settings { features: vec!["bills".into(), "debts".into()], currency: 0, notifications: true, reminder: 1, quick: quick.map(|(n, a, c)| Quick { name: n.into(), amount: a * 100, category: c.into() }).into() },
             device: Device::default(),
         }
     }
