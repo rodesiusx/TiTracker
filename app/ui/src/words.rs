@@ -40,6 +40,11 @@ pub fn num(c: Cents) -> String {
     let s = money::money(c);
     if lang() == 1 { s.chars().map(|c| match c { ',' => '\u{a0}', '.' => ',', c => c }).collect() } else { s }
 }
+/// With centimes even when they are 0, if asked.
+pub fn num_as(c: Cents, centimes: bool) -> String {
+    let zeros = if !centimes || c % 100 != 0 { "" } else if lang() == 1 { ",00" } else { ".00" };
+    num(c) + zeros
+}
 /// An amount inside a sentence. Stays in one piece in Arabic too.
 pub fn amount(c: Cents) -> String {
     format!("\u{2066}{}\u{2069}\u{a0}{}", num(c), cur())
@@ -229,7 +234,10 @@ words! {
     nothing_day: "لا شيء في هذا اليوم.", "Rien ce jour-là.", "Nothing on this day.";
     day_future: "هذا اليوم لم يأت بعد.", "Ce jour n’est pas encore venu.", "This day has not come yet.";
     nothing_spent: "لم تصرف شيئا بعد هذا الشهر.", "Rien dépensé pour le moment ce mois-ci.", "Nothing spent yet this month.";
-    after_bills: "بعد الفواتير", "Après les factures", "After the bills";
+    after_bills: "بعد كل فواتير الشهر", "après toutes les factures du mois", "after all the bills of the month";
+    paid_all: "دفعتها كلها", "Tout est payé", "I paid all of them";
+    days_left: "أيام باقية في الشهر", "Jours restants ce mois", "Days left in the month";
+    a_day: "تصرف عادة في اليوم", "Vous dépensez d’habitude par jour", "You usually spend per day";
     left_for_you: "الباقي لك", "Il vous reste", "Left for you";
     unusual: "هل تنتظر هذا الشهر مصروفا غير معتاد؟ مثلا سفر أو عيد ميلاد أو العيد.", "Attendez-vous ce mois-ci une dépense inhabituelle ? Par exemple un voyage, un anniversaire, l’Aïd.", "Do you expect an expense this month that you do not usually have? For example a trip, a birthday, Eid.";
     yes_add: "نعم، أضفه", "Oui, l’ajouter", "Yes, add it";
@@ -577,7 +585,6 @@ phrases! {
     each_month_: "{x} كل شهر حتى {y}", "{x} par mois jusqu’au {y}", "{x} a month until {y}";
     guess_for_: "يوم {x} سيبقى لك تقريبا", "Le {x}, il vous restera environ", "On {x} you will have about";
     between_amounts_: "بين {x} و {y}", "entre {x} et {y}", "between {x} and {y}";
-    a_day_: "تصرف عادة حوالي {x} في اليوم، وفواتيرك محسوبة.", "Vous dépensez environ {x} par jour, et vos factures sont comptées.", "You spend about {x} a day, and your bills are counted.";
     run_out_: "قد تنتهي فلوسك حوالي {x}.", "Vous pourriez manquer d’argent vers le {x}.", "You may run out around {x}.";
     more_days_: "بعد {x} من التسجيل يمكننا أن نتوقع.", "Encore {x} et on pourra estimer.", "{x} more and we can guess.";
     spent_in_: "صرفت في {x}", "Dépensé en {x}", "Spent in {x}";
@@ -603,9 +610,6 @@ pub fn guess_for(to: Day) -> String {
 /// Two whole amounts.
 pub fn between(a: Cents, b: Cents) -> String {
     between_amounts_(&format!("\u{2066}{}\u{2069}", num(a)), &format!("\u{2066}{}\u{2069}", num(b)))
-}
-pub fn about_a_day(c: Cents) -> String {
-    a_day_(&amount(c / 100 * 100), "")
 }
 pub fn run_out(d: Day) -> String {
     run_out_(&day_month(d), "")

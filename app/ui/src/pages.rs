@@ -264,7 +264,7 @@ fn Home() -> impl IntoView {
     };
     let spent_on = move || {
         let parts = app.view.with(|b| parts(b, &totals.get().categories, 4));
-        card(w::by_category(), "", (), if parts.is_empty() { hint(w::nothing_spent()) } else { view! { <div class="pw">{cake(&parts)}{legend(&parts, false)}</div> }.into_any() })
+        card(w::by_category(), "", (), if parts.is_empty() { hint(w::nothing_spent()) } else { view! { <div class="pw">{cake(&parts)}{legend(&parts, !app.wide())}</div> }.into_any() })
     };
     let latest = move || app.view.with(|b| {
         let today = app.today.get();
@@ -278,7 +278,7 @@ fn Home() -> impl IntoView {
         card(w::upcoming(), "bare", see_all("bills"), if rows.is_empty() { hint(w::none_left()) } else { rows.into_any() })
     };
     move || if !app.wide() {
-        view! { {start}{balance}{question}{io}{months}{latest} }.into_any()
+        view! { {start}{balance}{question}{io}{months}{spent_on}{latest} }.into_any()
     } else {
         view! {
             <div class="g1">
@@ -316,13 +316,13 @@ fn balance() -> AnyView {
     app.view.with(|b| {
         let mut places: Vec<_> = b.accounts.iter().filter(|a| a.usage == Use::Spend && !a.archived).map(|a| (a.name.clone(), b.balance(&a.id, today))).collect();
         places.sort_by_key(|p| std::cmp::Reverse(p.1));
+        let (more, centimes) = (places.len() > 2, places.len() > 1 && places.iter().any(|p| p.1 % 100 != 0));
         places.truncate(2);
         if places.len() < 2 {
             places.clear();
         }
         let points: Vec<_> = (v.period.from.0 - 1..=today.0).map(|d| b.spendable(Day(d))).collect();
         let used = v.planned_left + v.debts_due + v.reserved;
-        let left = if v.debts_due + v.reserved == 0 { w::after_bills() } else { w::left_for_you() };
         let warn = match v.danger() {
             0 => None,
             _ if v.spendable < 0 => Some(w::over_have(-v.spendable)),
@@ -331,10 +331,11 @@ fn balance() -> AnyView {
         view! {
             <section class="bal">
                 {if app.look.get() == Look::Purple { waves() } else { view! { <div class="lnb">{line(&points)}</div> }.into_any() }}
-                <h2>{w::have()}</h2>{big(v.spendable)}
+                <h2>{w::have()}</h2>{big_as(v.spendable, centimes)}
                 <div class="facts">
-                    {places.into_iter().map(|(name, c)| view! { <div><small><bdi>{name}</bdi></small>{amount(c)}</div> }).collect_view()}
-                    {(used > 0 && warn.is_none()).then(|| view! { <button type="button" on:click=move |_| app.open(Sheet::Why)><small>{left}</small>{amount(v.free)}</button> })}
+                    {places.into_iter().map(|(name, c)| view! { <div><small><bdi>{name}</bdi></small>{amount_as(c, centimes)}</div> }).collect_view()}
+                    {more.then(|| see_all("accounts"))}
+                    {(used > 0 && warn.is_none()).then(|| view! { <button type="button" on:click=move |_| app.open(Sheet::Why)><small>{w::left_for_you()}</small>{amount(v.free)}<small class="as">{w::after_bills()}</small></button> })}
                 </div>
                 {warn.map(|t| view! { <button type="button" class="warn" on:click=move |_| app.open(Sheet::Why)>{t}</button> })}
             </section>
@@ -581,10 +582,13 @@ fn Bills() -> impl IntoView {
             }).collect()
         });
         let boxes = |l: &[Occurrence]| l.iter().map(|o| bill_box(app, o)).collect_view();
+        let due: Vec<_> = waiting.iter().filter(|o| o.due <= today && !o.income).cloned().collect();
+        let pay_all = (due.len() > 1).then(|| view! { <button type="button" class="sm" on:click=move |_| app.pay_all(&due)>{w::paid_all()}</button> });
         let none = waiting.is_empty() && done.is_empty() && later.is_empty();
         view! {
             {sum(w::not_paid(), left)}
             {if none { hint(w::no_bills()) } else if waiting.is_empty() { hint(w::none_left()) } else { boxes(&waiting).into_any() }}
+            {pay_all}
             {add_button(w::add_bill(), Sheet::Planned(None))}
             {(!done.is_empty()).then(|| view! { <h3>{w::paid()}</h3>{boxes(&done)} })}
             {(!later.is_empty()).then(|| view! { <h3>{w::later()}</h3>{boxes(&later)} })}
@@ -609,15 +613,16 @@ fn Accounts() -> impl IntoView {
     let app = app();
     let body = move || app.view.with(|b| {
         let today = app.today.get();
+        let centimes = b.accounts.iter().any(|a| b.balance(&a.id, today) % 100 != 0);
         let row = |a: &Account| {
             let (c, id) = (b.balance(&a.id, today), a.id.clone());
             let sub = if c < 0 { w::below_zero() } else if a.usage != Use::Spend { w::not_counted() } else { "" };
-            Row { tile: Some(account_tile(a)), name: a.name.clone(), sub: sub.into(), end: Some(amount(c)), act: None }.on(move || app.go(&format!("accounts/{id}"))).view()
+            Row { tile: Some(account_tile(a)), name: a.name.clone(), sub: sub.into(), end: Some(amount_as(c, centimes)), act: None }.on(move || app.go(&format!("accounts/{id}"))).view()
         };
-        let (hidden, shown): (Vec<_>, Vec<_>) = b.accounts.iter().partition(|a| a.archived);
-        let only_spend = b.people.is_empty() && b.accounts.iter().all(|a| a.usage == Use::Spend);
+        let (hidden, shown): (Vec<_>, Vec<_>) = b.accounts.iter().filter(|a| app.uses(a.usage)).partition(|a| a.archived);
+        let only_spend = b.accounts.iter().all(|a| a.usage == Use::Spend || !app.uses(a.usage));
         view! {
-            {plain_card(view! { {sum(w::have(), b.spendable(today))}{list(shown.into_iter().map(row).collect())}
+            {plain_card(view! { <div class="sum"><h2>{w::have()}</h2>{big_as(b.spendable(today), centimes)}</div>{list(shown.into_iter().map(row).collect())}
                 <button type="button" class="sm" on:click=move |_| app.open(Sheet::NewAccount(Use::Spend))>{w::new_account()}</button> })}
             {(!only_spend).then(|| plain_card(list(vec![Row { tile: Some(tile("check", "var(--k-other)".into())), name: w::net_worth().into(), sub: w::net_worth_is().into(), end: Some(amount(b.net_worth(today))), act: None }.view()])))}
             {(!hidden.is_empty()).then(|| card(w::hidden(), "", (), list(hidden.into_iter().map(row).collect())))}
@@ -649,7 +654,7 @@ fn AccountPage(id: String) -> impl IntoView {
         mine.sort_by_key(|e| std::cmp::Reverse(e.date));
         let rows: Vec<_> = mine.into_iter().take(100).map(|e| entry_row(b, e, Some(&id), Under::Day)).collect();
         let spend = a.usage == Use::Spend;
-        let other = b.accounts.iter().filter(|x| x.id != id && !x.archived).min_by_key(|x| (x.usage == Use::Spend) == spend).map(|x| x.id.clone());
+        let other = b.accounts.iter().filter(|x| x.id != id && !x.archived && app.uses(x.usage)).min_by_key(|x| (x.usage == Use::Spend) == spend).map(|x| x.id.clone());
         let move_it = other.map(|other| {
             let (from, to) = if spend { (id.clone(), other) } else { (other, id.clone()) };
             Draft { kind: Some(Kind::Move), account: Some(from), to: Some(to), ..Draft::default() }
@@ -847,9 +852,12 @@ fn forecast() -> AnyView {
         Forecast::Wait(n) => hint(w::more_days(n)),
         Forecast::Ready { per_day, low, high, lowest, .. } => view! {
             <div class="sum"><h2>{w::guess_for(v.period.to)}</h2><strong class="rng">{w::between(low, high)}" "<i>{w::cur()}</i></strong></div>
-            <p class="ex">{w::about_a_day(per_day)}</p>
             {lowest.map(|d| view! { <p class="err">{w::run_out(d)}</p> })}
-            {list(vec![Row { name: w::left_for_you().into(), end: Some(amount(v.free)), ..Row::default() }.on(move || app.open(Sheet::Why)).view()])}
+            {list(vec![
+                Row { name: w::left_for_you().into(), sub: w::after_bills().into(), end: Some(amount(v.free)), ..Row::default() }.on(move || app.open(Sheet::Why)).view(),
+                Row { name: w::a_day().into(), end: Some(amount(per_day)), ..Row::default() }.view(),
+                Row { name: w::days_left().into(), end: Some(view! { <b>{v.period.to.0 - today.0}</b> }.into_any()), ..Row::default() }.view(),
+            ])}
         }.into_any(),
     })
 }
@@ -882,7 +890,8 @@ fn Reports() -> impl IntoView {
                 {if parts.is_empty() { hint(w::no_entries()) } else { view! { <div class="pw">{cake(&parts)}{legend(&parts, true)}</div> }.into_any() }}
             })}
             {card(w::in_and_out(), "", (), list([row(w::income(), signed(now.income, "+")), row(w::expenses(), signed(now.expenses, "-")), row(w::kept(), amount(kept))].into_iter()
-                .chain((now.not_recorded > 0).then(|| row(w::not_recorded(), amount(now.not_recorded)))).collect()))}
+                .chain((now.not_recorded > 0).then(|| row(w::not_recorded(), amount(now.not_recorded))))
+                .chain((app.uses(Use::Save) || app.uses(Use::Invest) || app.has(Feature::Debts)).then(|| Row { name: w::net_worth().into(), sub: w::net_worth_is().into(), end: Some(amount(b.net_worth(p.to.min(today)))), ..Row::default() }.view())).collect()))}
         }
     });
     view! {
@@ -931,7 +940,7 @@ fn system_settings() -> AnyView {
     let currencies = (0..3).map(|i| choice(w::currency(i), move || app.words.get().1 == i, move || app.set_currency(i))).collect();
     let looks = Look::ALL.map(|(l, name, _)| {
         let text = match l { Look::Purple => w::purple(), Look::Navy => w::navy(), Look::Green => w::green() };
-        view! { <button type="button" aria-pressed=move || (app.look.get() == l).to_string() on:click=move |_| app.look.set(l)><i class=format!("dot-{name}")></i>{text}</button> }.into_any()
+        view! { <button type="button" aria-pressed=move || (app.look.get() == l).to_string() on:click=move |_| app.look.set(l)><i class=format!("pic {name}")></i>{text}</button> }.into_any()
     });
     let light = [(None, w::auto()), (Some(false), w::light()), (Some(true), w::dark())].map(|(d, text)| choice(text, move || app.dark.get() == d, move || app.dark.set(d)));
     let start = move || app.book.with(|b| b.start_day);

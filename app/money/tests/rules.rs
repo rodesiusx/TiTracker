@@ -290,3 +290,17 @@ fn settings_of_the_first_files() {
     assert_eq!(s.settings.features, ["bills", "debts", "goals"]);
     assert_eq!((s.settings.currency, s.device.look), (0, None));
 }
+
+#[test]
+fn numbers_of_the_month() {
+    let b = example();
+    for (n, income, spent) in [(1, 200_000, 4_700), (2, 200_000, 4_700), (5, 200_000, 29_600), (6, 200_000, 29_600), (7, 200_000, 41_600), (8, 200_000, 41_600), (10, 200_000, 41_600)] {
+        let t = b.totals(Period { from: jan(1), to: jan(n) });
+        assert_eq!((t.income, t.expenses), (income, spent), "{n} January");
+        assert_eq!(t.categories.iter().map(|c| c.1).sum::<Cents>(), t.expenses);
+    }
+    assert_eq!(shares(&[24_900, 16_700]), [60, 40]);
+    assert_eq!(shares(&[5, 5, 5]), [34, 33, 33]);
+    assert_eq!(shares(&[0, 0]), [0, 0]);
+    assert_eq!(shares(&[]), [0; 0]);
+}

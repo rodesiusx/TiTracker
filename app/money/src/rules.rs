@@ -323,3 +323,18 @@ impl Book {
         t
     }
 }
+
+/// Whole percentages that add up to 100.
+pub fn shares(values: &[Cents]) -> Vec<i64> {
+    let all = values.iter().sum::<Cents>();
+    if all == 0 {
+        return vec![0; values.len()];
+    }
+    let mut out: Vec<i64> = values.iter().map(|v| v * 100 / all).collect();
+    let mut rest: Vec<usize> = (0..values.len()).collect();
+    rest.sort_by_key(|i| std::cmp::Reverse(values[*i] * 100 % all));
+    for i in rest.into_iter().take((100 - out.iter().sum::<i64>()).max(0) as usize) {
+        out[i] += 1;
+    }
+    out
+}

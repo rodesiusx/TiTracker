@@ -225,6 +225,13 @@ impl App {
                 r.save *= on.contains(&Feature::Saving) as i64;
                 r.invest *= on.contains(&Feature::Investing) as i64;
             }
+            // What is off counts as 0. The book itself keeps everything.
+            if !on.contains(&Feature::Bills) {
+                b.rules.clear();
+            }
+            if !on.contains(&Feature::Debts) {
+                b.people.iter_mut().for_each(|p| p.due = None);
+            }
             let all = sample.with(Option::is_some);
             let rename = |mine: bool, name: &mut String| if let Some(n) = w::known(name).filter(|_| mine) { *name = n.into() };
             b.categories.iter_mut().for_each(|c| rename(c.id == c.name.to_lowercase(), &mut c.name));
@@ -361,6 +368,14 @@ impl App {
     pub fn has(self, f: Feature) -> bool {
         self.features.with(|x| x.contains(&f))
     }
+    /// Savings and investments are nowhere when what uses them is off.
+    pub fn uses(self, usage: Use) -> bool {
+        match usage {
+            Use::Spend => true,
+            Use::Save => self.has(Feature::Saving) || self.has(Feature::Goals),
+            Use::Invest => self.has(Feature::Investing),
+        }
+    }
     pub fn switch(self, f: Feature) {
         self.features.update(|x| if x.contains(&f) { x.retain(|y| *y != f) } else { x.push(f) });
     }
@@ -400,18 +415,22 @@ impl App {
 
     /// Answers a planned item. Adding uses the due date, or today when it is paid before.
     pub fn answer(self, o: &Occurrence, amount: Option<Cents>) {
-        let (id, on, o) = (device::new_id(), self.today.get_untracked(), o.clone());
-        self.change(if amount.is_some() { w::added() } else { w::not_added() }, |b| {
-            if let Some(amount) = amount {
-                let kind = if o.income { Kind::Income } else { Kind::Expense };
-                b.entries.push(Entry {
-                    id, category: o.category.clone(), planned: Some(o.id.clone()), counts: o.counts,
-                    ..Entry::new(kind, amount, o.due.min(on), &o.account, &o.name)
-                });
-            }
-            b.answers.push(Answer { occurrence: o.id, on, added: amount.is_some() });
-        });
+        let (on, id, o) = (self.today.get_untracked(), device::new_id(), o.clone());
+        self.change(if amount.is_some() { w::added() } else { w::not_added() }, |b| settle(b, o, amount, id, on));
     }
+    pub fn pay_all(self, all: &[Occurrence]) {
+        let on = self.today.get_untracked();
+        let all: Vec<_> = all.iter().map(|o| (o.clone(), device::new_id())).collect();
+        self.change(w::added(), |b| all.into_iter().for_each(|(o, id)| { let amount = o.amount; settle(b, o, Some(amount), id, on) }));
+    }
+}
+
+fn settle(b: &mut Book, o: Occurrence, amount: Option<Cents>, id: String, on: Day) {
+    if let Some(amount) = amount {
+        let kind = if o.income { Kind::Income } else { Kind::Expense };
+        b.entries.push(Entry { id, category: o.category.clone(), planned: Some(o.id.clone()), counts: o.counts, ..Entry::new(kind, amount, o.due.min(on), &o.account, &o.name) });
+    }
+    b.answers.push(Answer { occurrence: o.id, on, added: amount.is_some() });
 }
 
 pub fn app() -> App {

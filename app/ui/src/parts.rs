@@ -59,9 +59,16 @@ pub fn signed(c: Cents, sign: &str) -> AnyView {
 pub fn amount(c: Cents) -> AnyView {
     signed(c, "")
 }
+/// Amounts that stand together and add up: all with centimes, or none.
+pub fn amount_as(c: Cents, centimes: bool) -> AnyView {
+    view! { <span class="m"><bdi dir="ltr">{w::num_as(c, centimes)}</bdi>" "<i>{w::cur()}</i></span> }.into_any()
+}
 /// The main number of a card. It gets smaller when it is long.
 pub fn big(c: Cents) -> AnyView {
-    let n = w::num(c);
+    big_as(c, false)
+}
+pub fn big_as(c: Cents, centimes: bool) -> AnyView {
+    let n = w::num_as(c, centimes);
     let long = n.chars().count() as f64 + w::cur().chars().count() as f64 * 0.55 + 0.5;
     view! { <p class="fit"><strong class="big" style=("--n", format!("{long:.1}"))><bdi dir="ltr">{n}</bdi><i>{w::cur()}</i></strong></p> }.into_any()
 }
@@ -156,18 +163,6 @@ pub fn bar(part: f64, color: Option<String>) -> AnyView {
 }
 
 // ---- charts ----
-
-/// Whole percentages that add up to 100.
-pub fn shares(values: &[Cents]) -> Vec<i64> {
-    let all = values.iter().sum::<Cents>().max(1);
-    let mut out: Vec<i64> = values.iter().map(|v| v * 100 / all).collect();
-    let mut rest: Vec<usize> = (0..values.len()).collect();
-    rest.sort_by_key(|i| std::cmp::Reverse(values[*i] * 100 % all));
-    for i in rest.into_iter().take((100 - out.iter().sum::<i64>()).max(0) as usize) {
-        out[i] += 1;
-    }
-    out
-}
 
 /// A part of the spending: its name, colour and amount.
 #[derive(Clone)]
