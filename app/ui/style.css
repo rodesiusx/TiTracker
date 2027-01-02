@@ -322,6 +322,8 @@ small { font-size: 0.8125rem; color: var(--mut); }
 .bb.ok { background: none; border: 1px solid var(--line); }
 .bb b { font-weight: 600; }
 .bb > .sm { background: var(--card); flex: 0 1 auto; }
+.question .bb { padding-inline: 0; background: none; margin: 0; }
+.question .bb .dtl { flex: 1 1 max-content; }
 .dtl { display: flex; align-items: center; gap: 12px; flex: 1 1 210px; min-height: 48px; }
 .dt2 { width: 46px; text-align: center; background: var(--card); border-radius: min(var(--R), 10px); padding: 5px 0; line-height: 1.15; flex: none; }
 .dt2 b { font-size: 1.1875rem; display: block; }

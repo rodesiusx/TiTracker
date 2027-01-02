@@ -507,12 +507,12 @@ fn PlannedForm(item: Option<Occurrence>) -> impl IntoView {
         {big_amount(amount)}
         {keys(amount)}
         {field(w::name_(), "text", name)}
-        {(!answered).then(|| view! { <div class="two">{field(w::its_day(), "date", start)}{pick(w::repeats(), unit, units)}{move || (!unit.get().is_empty()).then(|| amount_field(w::every_n(), every))}</div> })}
-        <div class="two">{pick(w::account(), account, places)}{move || pick(w::category(), category, categories(&cats, income.get(), &category.get_untracked()))}</div>
         <div class="two">
-            {move || app.notifications.get().then(|| pick(w::remind_one(), remind, reminders()))}
+            {(!answered).then(|| view! { {field(w::its_day(), "date", start)}{pick(w::repeats(), unit, units)}{move || (!unit.get().is_empty()).then(|| amount_field(w::every_n(), every))} })}
             {move || (!unit.get().is_empty()).then(|| field(w::until(), "date", end))}
         </div>
+        <div class="two">{pick(w::account(), account, places)}{move || pick(w::category(), category, categories(&cats, income.get(), &category.get_untracked()))}</div>
+        {move || app.notifications.get().then(|| pick(w::remind_one(), remind, reminders()))}
     }.into_any();
     let extra = item.map(|o| {
         let id = o.rule.clone();

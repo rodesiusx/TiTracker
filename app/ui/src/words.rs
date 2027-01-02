@@ -255,7 +255,7 @@ phrases! {
     title_: "{x}، {y}", "{x}, {y}", "{x}, {y}";
     on_day_: "يوم {x}.", "Le {x}.", "On {x}.";
     as_settings_: "مثل الإعدادات: {x}", "Comme les réglages : {x}", "Like the settings: {x}";
-    wait_: "{x} تنتظر جوابك", "{x} attendent votre réponse", "{x} wait for your answer";
+    wait_: "ينتظر جوابك: {x}", "{x} éléments attendent votre réponse", "{x} items wait for your answer";
     aside_: "هل تضع {x} جانبا في {y}؟", "Mettre {x} de côté dans {y} ?", "Set aside {x} in {y}?";
     aside_part_: "يمكنك الآن وضع {x} جانبا، من أصل {y}.", "Vous pouvez mettre {x} de côté maintenant, sur {y}.", "You can set aside {x} now, of {y}.";
 }
@@ -292,10 +292,9 @@ pub fn as_settings(days: u32) -> String {
 pub fn days_before(n: u32) -> &'static str {
     match n { 0 => off(), 1 => day_1(), _ => day_2() }
 }
-/// How many wait: 2, or 3 and more.
+/// From 2 up.
 pub fn wait_for_you(n: usize) -> String {
-    let n = match (lang(), n) { (0, 2) => "فاتورتان".into(), (0, 3..=10) => format!("{n} فواتير"), (0, _) => format!("{n} فاتورة"), (1, _) => format!("{n} éléments"), _ => format!("{n} items") };
-    wait_(&n, "")
+    wait_(&n.to_string(), "")
 }
 pub fn set_aside(c: Cents, all: Cents, place: Option<&str>, usage: Use) -> String {
     let place = place.map_or_else(|| if usage == Use::Save { savings_word() } else { investment() }.to_string(), name);
