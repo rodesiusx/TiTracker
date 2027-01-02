@@ -415,7 +415,7 @@ fn week(day: RwSignal<Day>, chose: fn(App)) -> AnyView {
         <section class="wkc">
             <header>
                 <button type="button" class="ib" aria-label=w::prev() on:click=move |_| first.update(|d| *d = d.add(-7))>{icon("back", "flip")}</button>
-                <h2>{move || { let (y, m, _) = first.get().add(3).ymd(); format!("{} {y}", w::month_name(m)) }}</h2>
+                <h2>{move || { let (from, today) = (first.get(), app.today.get()); let (y, m, _) = if (from..=from.add(6)).contains(&today) { today } else { from.add(3) }.ymd(); format!("{} {y}", w::month_name(m)) }}</h2>
                 <button type="button" class="ib" aria-label=w::next() on:click=move |_| first.update(|d| *d = d.add(7))>{icon("next", "flip")}</button>
             </header>
             <div class="wk7">{move || (0..7).map(|i| first.get().add(i)).map(|d| view! {
@@ -499,7 +499,8 @@ fn All() -> impl IntoView {
     view! {
         {move || (!app.wide()).then(search_box)}
         <div class="alls">
-            <div>
+            // While a phone searches, the results come first.
+            <div class:away=move || !app.wide() && !app.search.with(String::is_empty)>
                 {week(day, |_| ())}
                 {move || (day.get() != NO_DAY).then(|| view! { <button type="button" class="lk" on:click=move |_| day.set(NO_DAY)>{w::all_days()}</button> })}
                 {month}

@@ -252,6 +252,7 @@ small { font-size: 0.8125rem; color: var(--mut); }
 /* ---- the other pages ---- */
 .alls { display: flex; flex-direction: column; gap: 14px; }
 .alls > div { display: flex; flex-direction: column; gap: 14px; }
+.alls > .away { display: none; }
 .c .alls { flex-direction: row; align-items: flex-start; gap: 22px; }
 .c .alls > div { width: 400px; flex: none; }
 .c .alls > .card { flex: 1; }
