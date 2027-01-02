@@ -29,6 +29,8 @@ pub struct Device {
     pub agreed: Option<Day>,
     /// "navy" or "green". `None` is purple.
     pub look: Option<String>,
+    /// The shapes that are not the usual ones, such as "btn-pill".
+    pub shape: Vec<String>,
     /// `None` follows the device.
     pub dark: Option<bool>,
     /// "ar", "fr" or "en". `None` follows the device.

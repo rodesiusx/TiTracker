@@ -1,4 +1,4 @@
-use crate::app::{App, Draft, Feature, Look, Page, Sheet, app};
+use crate::app::{App, Draft, Feature, Look, Page, SHAPES, Sheet, app};
 use crate::parts::*;
 use crate::sample::Sample;
 use crate::sheets::{field, pick};
@@ -17,6 +17,7 @@ pub fn page(p: Page) -> AnyView {
         Page::Person(id) => view! { <PersonPage id/> }.into_any(),
         Page::More => view! { <More/> }.into_any(),
         Page::Settings { features } => view! { <Settings features/> }.into_any(),
+        Page::Appearance => view! { <Appearance/> }.into_any(),
         Page::Examples => view! { <Examples/> }.into_any(),
         Page::Feature(f) => match f {
             Feature::Bills => view! { <Bills/> }.into_any(),
@@ -48,6 +49,7 @@ fn title(app: App) -> (String, String) {
         Page::Person(id) => (app.view.with(|b| b.people.iter().find(|p| p.id == id).map_or(w::who().into(), |p| p.name.clone())), String::new()),
         Page::More => words((w::more(), "")),
         Page::Settings { .. } => words((w::settings(), "")),
+        Page::Appearance => words((w::appearance(), "")),
         Page::Examples => words((w::examples(), "")),
         Page::Feature(Feature::Bills) => (w::bills().into(), w::month(app.now.get().period)),
         Page::Feature(f) => words(f.words()),
@@ -61,7 +63,7 @@ pub fn Top() -> impl IntoView {
     let back = move || match app.page.get() {
         Page::Account(_) => Some("#/accounts"),
         Page::Person(_) => Some("#/debts"),
-        Page::Examples => Some("#/settings"),
+        Page::Examples | Page::Appearance => Some("#/settings"),
         _ if app.wide() => None,
         Page::Feature(Feature::Bills) | Page::Home | Page::All | Page::More => None,
         Page::Accounts if !app.has(Feature::Bills) => None,
@@ -123,7 +125,7 @@ pub fn Nav() -> impl IntoView {
             <nav class="nav" aria-label=w::menu()>
                 <p class="brand">{logo()}<span>"T tracker"</span></p>
                 <div class="items">{home()}{all()}{accounts()}{move || Feature::ALL.into_iter().filter(|f| app.has(f.0)).map(|f| feature(f.0)).collect_view()}</div>
-                {link("settings", "settings", w::settings(), |p, _| matches!(p, Page::Settings { .. } | Page::Examples))}
+                {link("settings", "settings", w::settings(), |p, _| matches!(p, Page::Settings { .. } | Page::Appearance | Page::Examples))}
             </nav>
         }.into_any()
     } else {
@@ -330,7 +332,7 @@ fn balance() -> AnyView {
         };
         view! {
             <section class="bal">
-                {if app.look.get() == Look::Purple { waves() } else { view! { <div class="lnb">{line(&points)}</div> }.into_any() }}
+                {if app.shaped("top-waves") { waves() } else { view! { <div class="lnb">{line(&points)}</div> }.into_any() }}
                 <h2>{w::have()}</h2>{big_as(v.spendable, centimes)}
                 <div class="facts">
                     {places.into_iter().map(|(name, c)| view! { <div><small><bdi>{name}</bdi></small>{amount_as(c, centimes)}</div> }).collect_view()}
@@ -927,7 +929,7 @@ fn More() -> impl IntoView {
         {move || plain_card(list(app.has(Feature::Bills).then(|| row("accounts", "accounts", w::accounts(), "")).into_iter()
             .chain(Feature::ALL.into_iter().filter(|f| f.0 != Feature::Bills && app.has(f.0)).map(|f| row(f.1, f.1, f.0.words().0, ""))).collect()))}
         <h3>{w::settings()}</h3>
-        {plain_card(list(vec![row("settings", "settings", w::system(), w::system_sub()), row("settings/features", "more", w::features(), w::features_sub())]))}
+        {plain_card(list(vec![row("settings", "settings", w::system(), w::system_sub()), row("settings/appearance", "fun", w::appearance(), w::appearance_sub()), row("settings/features", "more", w::features(), w::features_sub())]))}
     }
 }
 
@@ -938,11 +940,6 @@ fn setting(name: &'static str, control: AnyView) -> AnyView {
 fn system_settings() -> AnyView {
     let app = app();
     let currencies = (0..3).map(|i| choice(w::currency(i), move || app.words.get().1 == i, move || app.set_currency(i))).collect();
-    let looks = Look::ALL.map(|(l, name, _)| {
-        let text = match l { Look::Purple => w::purple(), Look::Navy => w::navy(), Look::Green => w::green() };
-        view! { <button type="button" aria-pressed=move || (app.look.get() == l).to_string() on:click=move |_| app.look.set(l)><i class=format!("pic {name}")></i>{text}</button> }.into_any()
-    });
-    let light = [(None, w::auto()), (Some(false), w::light()), (Some(true), w::dark())].map(|(d, text)| choice(text, move || app.dark.get() == d, move || app.dark.set(d)));
     let start = move || app.book.with(|b| b.start_day);
     let set_start = move |n: i32| {
         let day = (start() as i32 + n).clamp(1, 28) as u32;
@@ -954,8 +951,7 @@ fn system_settings() -> AnyView {
     view! {
         <ul class="sys">
             {setting(w::language(), pick_language(app))}
-            {setting(w::look(), seg(w::look(), "looks", looks.into()))}
-            {setting(w::brightness(), seg(w::brightness(), "", light.into()))}
+            {link(w::appearance(), Callback::new(move |()| app.go("settings/appearance")))}
             {setting(w::currency_(), seg(w::currency_(), "", currencies))}
             {setting(w::month_start(), view! {
                 <div class="step"><button type="button" aria-label="-1" disabled=move || start() == 1 on:click=move |_| set_start(-1)>"−"</button><b>{start}</b><button type="button" aria-label="+1" disabled=move || start() == 28 on:click=move |_| set_start(1)>"+"</button></div>
@@ -967,6 +963,54 @@ fn system_settings() -> AnyView {
             {app.sample.get_untracked().map(|_| link(w::examples(), Callback::new(move |()| app.go("examples"))))}
         </ul>
         <p class="note">{w::later_settings()}" "{agreed}</p>
+    }.into_any()
+}
+
+/// The theme and the shapes, with a small example that changes at once.
+#[component]
+fn Appearance() -> impl IntoView {
+    let app = app();
+    let themes = Look::ALL.map(|(l, name, _)| {
+        let text = match l { Look::Purple => w::purple(), Look::Navy => w::navy(), Look::Green => w::green() };
+        view! { <button type="button" aria-pressed=move || (app.look.get() == l).to_string() on:click=move |_| app.look.set(l)><i class=format!("pic {name}")></i>{text}</button> }.into_any()
+    });
+    let light = [(None, w::auto()), (Some(false), w::light()), (Some(true), w::dark())].map(|(d, text)| choice(text, move || app.dark.get() == d, move || app.dark.set(d)));
+    let part = |name: &'static str, class: &'static str, buttons: Vec<AnyView>| view! { <section><h3>{name}</h3>{seg(name, class, buttons)}</section> }.into_any();
+    let shapes = w::shapes().into_iter().enumerate().map(|(i, (name, texts))| {
+        let buttons = SHAPES[i].iter().zip(texts).map(|(&class, text)| view! {
+            <button type="button" class=class aria-pressed=move || app.shaped(class).to_string() on:click=move |_| app.shape.update(|s| s[i] = class)>{*text}</button>
+        }.into_any()).collect();
+        part(name, "", buttons)
+    }).collect_view();
+    let usual = move || app.look.get() == Look::Purple && app.dark.get().is_none() && app.shape.get() == SHAPES.map(|s| s[0]);
+    let reset = move |_| {
+        app.look.set(Look::Purple);
+        app.dark.set(None);
+        app.shape.set(SHAPES.map(|s| s[0]));
+    };
+    let choices = view! {
+        <section class="card shp">
+            {part(w::theme(), "looks", themes.into())}{part(w::brightness(), "", light.into())}{shapes}
+            <button type="button" class="sm" disabled=usual on:click=reset>{w::usual_look()}</button>
+        </section>
+    };
+    view! { <div class=move || if app.wide() { "two-c" } else { "fp" }>{example()}{choices}</div> }
+}
+
+/// Nothing in it can be touched.
+fn example() -> AnyView {
+    let app = app();
+    let row = |id: &str, name: &str, c: Cents| Row { tile: Some(category_tile(id)), name: w::known(name).unwrap_or_default().into(), sub: String::new(), end: Some(signed(c, if c > 0 { "+" } else { "" })), act: None }.view();
+    let parts = [("bills", 45), ("food", 35), ("fun", 20)].map(|(id, value)| Part { name: String::new(), color: sign_of(id).1, value });
+    view! {
+        <section class="card demo" inert=true aria-hidden="true">
+            <div class="hd">
+                <div class="bal">{move || if app.shaped("top-waves") { waves() } else { view! { <div class="lnb">{line(&[3, 5, 4, 7, 6, 9])}</div> }.into_any() }}{big(124_000)}</div>
+                {cake(&parts)}<span class="add">{icon("plus", "")}</span>
+            </div>
+            {list(vec![row("food", "Lunch", -3_500), row("transport", "Taxi", -1_200)])}
+            <div class="mini">{["home", "all", "bills", "more"].map(|i| icon(i, "")).collect_view()}</div>
+        </section>
     }.into_any()
 }
 

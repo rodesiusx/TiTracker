@@ -173,7 +173,9 @@ words! {
     settings: "الإعدادات", "Réglages", "Settings";
     system: "إعدادات النظام", "Système", "System settings";
     features: "إعدادات الخصائص", "Fonctions", "Feature settings";
-    system_sub: "اللغة والعملة والمظهر", "Langue, devise, apparence", "Language, currency, look";
+    system_sub: "اللغة والعملة وبداية الشهر", "Langue, devise, début du mois", "Language, currency, start of the month";
+    appearance: "إعدادات الشكل", "Apparence", "Appearance settings";
+    appearance_sub: "الألوان والأزرار والقوائم", "Couleurs, boutons, listes", "Colours, buttons, lists";
     features_sub: "اختر ما يظهر في التطبيق", "Choisissez ce que l’app montre", "Choose what the app shows";
     examples: "أمثلة (في هذه التجربة فقط)", "Exemples (dans cet aperçu)", "Examples (only in this preview)";
     examples_are: "هذه أرقام للمثال. ما تضيفه هنا لا يبقى محفوظا.", "Ce sont des exemples. Ce que vous ajoutez ici n’est pas gardé.", "These numbers are examples. What you add here is not kept.";
@@ -643,7 +645,8 @@ words! {
 words! {
     language: "اللغة", "Langue", "Language";
     currency_: "العملة", "Devise", "Currency";
-    look: "المظهر", "Apparence", "Look";
+    theme: "الألوان", "Couleurs", "Colours";
+    usual_look: "ارجع إلى الشكل الأصلي", "Revenir à l’apparence d’origine", "Back to the default";
     purple: "بنفسجي", "Violet", "Purple";
     navy: "أزرق ليلي", "Bleu nuit", "Navy";
     green: "أخضر", "Vert", "Green";
@@ -662,4 +665,25 @@ words! {
 phrases! { delete_this_: "حذف {x}", "Supprimer {x}", "Delete {x}"; }
 pub fn delete_this(s: &str) -> String {
     delete_this_(s, "")
+}
+
+/// What can be shaped, in the order of `SHAPES`, and the name of each choice.
+pub fn shapes() -> [(&'static str, &'static [&'static str]); 7] {
+    match lang() {
+        0 => [
+            ("الأزرار", &["مدورة قليلا", "مربعة", "مدورة"]), ("البطاقات", &["مدورة", "مدورة قليلا", "مربعة"]),
+            ("القوائم", &["سطور", "بطاقات منفصلة"]), ("حجم السطور", &["مريح", "مضغوط"]), ("شريط التنقل", &["ثابت", "عائم"]),
+            ("المبيان", &["دائرة", "حلقة"]), ("بطاقة الرصيد", &["أمواج", "خط رصيدك"]),
+        ],
+        1 => [
+            ("Boutons", &["Un peu ronds", "Carrés", "Ronds"]), ("Cartes", &["Rondes", "Un peu rondes", "Carrées"]),
+            ("Listes", &["Lignes", "Cartes séparées"]), ("Taille des lignes", &["Confortable", "Compacte"]), ("Menu", &["Fixe", "Flottant"]),
+            ("Graphique", &["Camembert", "Anneau"]), ("Carte du solde", &["Vagues", "Courbe du solde"]),
+        ],
+        _ => [
+            ("Buttons", &["A little round", "Square", "Round"]), ("Cards", &["Round", "A little round", "Square"]),
+            ("Lists", &["Lines", "Separate cards"]), ("Size of the rows", &["Comfortable", "Compact"]), ("Menu", &["Fixed", "Floating"]),
+            ("Chart", &["Pie", "Ring"]), ("Balance card", &["Waves", "Line of your balance"]),
+        ],
+    }
 }

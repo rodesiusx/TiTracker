@@ -1,5 +1,5 @@
 //! Small pieces that every page uses: icons, amounts, rows, cards and charts.
-use crate::app::{Look, Sheet, app};
+use crate::app::{Sheet, app};
 use crate::words as w;
 use leptos::prelude::*;
 use money::*;
@@ -183,12 +183,12 @@ pub fn parts(b: &Book, categories: &[(String, Cents)], max: usize) -> Vec<Part> 
     out
 }
 
-/// A cake, or a ring in the navy look.
+/// A cake or a ring.
 pub fn cake(parts: &[Part]) -> AnyView {
     let app = app();
     let parts = parts.to_vec();
     let draw = move || {
-        let hole = if app.look.get() == Look::Navy { 62.0 } else { 0.0 };
+        let hole = if app.shaped("pie-ring") { 62.0 } else { 0.0 };
         let all = parts.iter().map(|p| p.value).sum::<Cents>().max(1) as f64;
         let mut from = -std::f64::consts::FRAC_PI_2;
         parts.iter().enumerate().map(|(i, p)| {
@@ -244,7 +244,7 @@ pub fn line(points: &[Cents]) -> AnyView {
     let draw = format!(r#"<path class="area" d="{path}L300 60L0 60Z"/><path class="ln" d="{path}" vector-effect="non-scaling-stroke"/>"#);
     view! { <svg class="line flip" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true" inner_html=draw></svg> }.into_any()
 }
-/// The waves behind the balance of the purple look.
+/// The waves behind the balance.
 pub fn waves() -> AnyView {
     let draw = (0..9).map(|i| i * 22).map(|y| format!(r#"<path d="M-10 {}C60 {} 120 {} 200 {y}S320 {} 420 {}"/>"#, y - 20, y - 60, y + 50, y - 50, y + 10)).collect::<String>();
     view! { <svg class="wave" viewBox="0 0 400 180" preserveAspectRatio="none" aria-hidden="true" inner_html=draw></svg> }.into_any()

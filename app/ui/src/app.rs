@@ -17,6 +17,7 @@ pub enum Page {
     More,
     Feature(Feature),
     Settings { features: bool },
+    Appearance,
     Examples,
 }
 
@@ -63,6 +64,7 @@ impl Page {
             ("accounts", Some(id)) => Page::Account(id.into()),
             ("people", Some(id)) => Page::Person(id.into()),
             ("more", _) => Page::More,
+            ("settings", Some("appearance")) => Page::Appearance,
             ("settings", part) => Page::Settings { features: part == Some("features") },
             ("examples", _) => Page::Examples,
             (name, _) => Feature::ALL.iter().find(|f| f.1 == name).map_or(Page::Home, |f| Page::Feature(f.0)),
@@ -70,7 +72,17 @@ impl Page {
     }
 }
 
-/// How it looks. The places of things are the same in all three.
+/// The shapes the user chooses, each a class of the whole app. The first of each is the usual one.
+pub const SHAPES: [&[&str]; 7] = [
+    &["btn-round", "btn-square", "btn-pill"], &["box-round", "box-small", "box-square"], &["list-lines", "list-cards"],
+    &["row-wide", "row-tight"], &["menu-bar", "menu-float"], &["pie-full", "pie-ring"], &["top-waves", "top-line"],
+];
+pub type Shape = [&'static str; SHAPES.len()];
+fn shape_of(names: &[String]) -> Shape {
+    SHAPES.map(|all| *all.iter().find(|x| names.iter().any(|n| n == *x)).unwrap_or(&all[0]))
+}
+
+/// The theme. Only colours.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Look {
     Purple,
@@ -176,6 +188,7 @@ pub struct App {
     /// The language the user chose. `None` follows the device.
     lang: RwSignal<Option<String>>,
     pub look: RwSignal<Look>,
+    pub shape: RwSignal<Shape>,
     /// `None` follows the device.
     pub dark: RwSignal<Option<bool>>,
     device_dark: RwSignal<bool>,
@@ -196,6 +209,7 @@ impl App {
         let mut saved = Saved { book, ..Saved::default() };
         saved.settings.features = s.features().iter().map(|e| e.id().to_string()).collect();
         saved.device.look = find("look");
+        saved.device.shape = find("shape").unwrap_or_default().split(',').map(String::from).collect();
         saved.device.lang = find("lang");
         saved.device.dark = find("dark").map(|d| d == "1");
         App::new(Some(s), saved, today, vec![])
@@ -258,6 +272,7 @@ impl App {
             search: RwSignal::new(String::new()),
             lang: RwSignal::new(device.lang),
             look: RwSignal::new(Look::named(device.look.as_deref().unwrap_or_default())),
+            shape: RwSignal::new(shape_of(&device.shape)),
             dark: RwSignal::new(device.dark),
             device_dark: RwSignal::new(device_is_dark()),
             size: RwSignal::new(Size::now()),
@@ -275,7 +290,11 @@ impl App {
                 features: self.features.get().iter().map(|f| f.id().to_string()).collect(),
                 currency: self.words.get().1, reminder: self.reminder.get(), quick: self.quick.get(),
             },
-            device: Device { agreed: self.agreed.get(), look: (look != Look::Purple).then(|| look.of().0.into()), dark: self.dark.get(), lang: self.lang.get() },
+            device: Device {
+                agreed: self.agreed.get(), look: (look != Look::Purple).then(|| look.of().0.into()),
+                shape: self.shape.get().iter().zip(SHAPES).filter(|(s, all)| **s != all[0]).map(|(s, _)| s.to_string()).collect(),
+                dark: self.dark.get(), lang: self.lang.get(),
+            },
         }
     }
 
@@ -285,11 +304,14 @@ impl App {
     pub fn wide(self) -> bool {
         self.size.get().wide
     }
-    /// The classes of the whole app: its look and its size.
+    pub fn shaped(self, name: &str) -> bool {
+        self.shape.with(|s| s.contains(&name))
+    }
+    /// The classes of the whole app: its theme, its shapes and its size.
     pub fn class(self) -> String {
         let s = self.size.get();
         let on = |yes: bool, name: &'static str| if yes { name } else { "" };
-        format!("app {} {}{}{}{}", self.look.get().of().1, if s.wide { "c" } else { "p" }, on(self.is_dark(), " dark"), on(s.wide && !s.words, " slim"), on(s.short, " short"))
+        format!("app {} {} {}{}{}{}", self.look.get().of().1, self.shape.get().join(" "), if s.wide { "c" } else { "p" }, on(self.is_dark(), " dark"), on(s.wide && !s.words, " slim"), on(s.short, " short"))
     }
     /// The window or the colours of the device changed.
     pub fn measure(self) {

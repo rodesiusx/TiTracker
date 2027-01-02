@@ -1,6 +1,6 @@
 //! Uses the real app the way a person does, and checks what it shows. For tests only, never shipped.
 //!
-//! probe first <port> <folder>   a new app: agree, type cash, add one expense in Arabic with numbers, choose navy and Arabic
+//! probe first <port> <folder>   a new app: agree, type cash, add one expense in Arabic with numbers, choose navy, round buttons, a floating menu and Arabic
 //! probe again <port> <folder>   after a restart: all of it must still be there
 //!
 //! Finger and keyboard go through adb when ANDROID is set to the density of the screen.
@@ -229,17 +229,22 @@ fn main() {
             app.see(ADD);
         }
         app.touch(&link("settings"));
+        app.touch(&button("Appearance settings"));
         app.touch(&button("Dark"));
-        app.shot("settings-dark");
+        app.shot("appearance-dark");
         app.touch(&button("Light"));
         app.touch(&button("Navy"));
         app.see("//div[contains(@class,'app d2')]");
+        app.touch("//button[contains(@class,'btn-pill')]");
+        app.touch("//button[contains(@class,'menu-float')]");
+        app.shot("appearance-navy");
+        app.touch(&link("settings"));
         app.touch(&button("العربية"));
         app.see("//div[@dir='rtl']");
         app.shot("settings-navy-arabic");
     } else {
         app.see(&row);
-        app.see("//div[contains(@class,'app d2') and @dir='rtl']");
+        app.see("//div[contains(@class,'app d2') and contains(@class,'btn-pill') and contains(@class,'menu-float') and @dir='rtl']");
         app.see("//section[@class='bal']//bdi[text()='2,953']");
         assert!(app.place("//*[contains(@class,'agreement')]").is_err(), "the agreement came back");
         app.shot("after-restart");

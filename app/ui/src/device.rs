@@ -64,8 +64,8 @@ pub fn paint(dark: bool) {
         };
         let paint: js_sys::Function = js_sys::Reflect::get(&bars, &"paint".into()).ok()?.dyn_into().ok()?;
         let top = color(".app")?;
-        // The first page has no menu.
-        let bottom = color(".nav").unwrap_or_else(|| top.clone());
+        // Under a floating menu is the page, and the first page has no menu.
+        let bottom = color(".menu-bar .nav").unwrap_or_else(|| top.clone());
         paint.call3(&bars, &top.into(), &bottom.into(), &dark.into()).ok()
     };
     let _ = paint();
