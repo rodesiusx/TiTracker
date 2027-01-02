@@ -8,7 +8,7 @@
   },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "T tracker", "width": 1280, "height": 800, "minWidth": 360, "minHeight": 560, "center": true }],
+    "windows": [{ "title": "T tracker", "width": 1280, "height": 800, "minWidth": 360, "minHeight": 560, "center": true, "preventOverflow": true }],
     "security": {
       "csp": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost"
     }

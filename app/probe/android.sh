@@ -14,7 +14,7 @@ for step in first again; do
   adb forward tcp:9222 localabstract:webview_devtools_remote_"$pid"
   if ! target/debug/probe $step 9222 "$RUNNER_TEMP/shots/$step"; then
     adb exec-out screencap -p > "$RUNNER_TEMP/shots/$step/screen.png"
-    adb logcat -d -t 400 | grep -iE "titracker|ttracker|RustStdout|chromium|AndroidRuntime" | tail -60
+    adb logcat -d -t 4000 | grep -iE "titracker|ttracker|RustStdout|chromium|AndroidRuntime" | tail -60
     exit 1
   fi
   adb shell am force-stop $id

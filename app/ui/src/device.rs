@@ -55,11 +55,18 @@ pub async fn save(before: &[Row], after: &[Row]) -> Result<(), String> {
 pub fn paint(dark: bool) {
     let paint = || {
         let bars = js_sys::Reflect::get(&window(), &"Bars".into()).ok().filter(|b| !b.is_undefined())?;
-        let style = window().get_computed_style(&document().query_selector(".app").ok()??).ok()??;
-        let color = |name: &str| style.get_property_value(name).unwrap_or_default().trim().to_string();
+        // Always "rgb(1, 2, 3)", however the color is written. Android wants "#010203".
+        let color = |class: &str| {
+            let text = window().get_computed_style(&document().query_selector(class).ok()??).ok()??.get_property_value("background-color").ok()?;
+            let parts: Vec<u8> = text.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect();
+            let [r, g, b] = parts[..] else { return None };
+            Some(format!("#{r:02x}{g:02x}{b:02x}"))
+        };
         let paint: js_sys::Function = js_sys::Reflect::get(&bars, &"paint".into()).ok()?.dyn_into().ok()?;
-        let bottom = color("--nav");
-        paint.call3(&bars, &color("--bg").into(), &bottom.into(), &dark.into()).ok()
+        let top = color(".app")?;
+        // The first page has no menu.
+        let bottom = color(".nav").unwrap_or_else(|| top.clone());
+        paint.call3(&bars, &top.into(), &bottom.into(), &dark.into()).ok()
     };
     let _ = paint();
 }

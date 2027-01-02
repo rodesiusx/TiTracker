@@ -50,6 +50,7 @@ fn Root(app: App) -> impl IntoView {
     });
     Effect::new(move |_| {
         app.class();
+        app.agreed.track();
         request_animation_frame(move || device::paint(app.is_dark()));
     });
     let lang = move || words::LANGS[app.words.get().0].0;
