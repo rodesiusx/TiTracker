@@ -9,59 +9,105 @@ use wasm_bindgen::{JsCast, JsValue};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Page {
-    Today,
-    Bills,
+    Home,
+    All,
     Accounts,
     Account(String),
     Person(String),
     More,
-    Reports,
-    Months,
-    Extras,
-    Extra(Extra),
-    Settings,
-    Search,
+    Feature(Feature),
+    Settings { features: bool },
     Examples,
 }
 
-/// What is off until the user turns it on.
+/// What the user turns on or off. Off, it is nowhere in the app.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Extra {
+pub enum Feature {
+    Bills,
+    Debts,
     Saving,
     Investing,
     Goals,
     Budgets,
     Forecast,
+    Reports,
 }
-impl Extra {
-    pub fn id(self) -> &'static str {
-        Extra::ALL.iter().find(|e| e.0 == self).map_or("", |e| e.1)
-    }
-    pub const ALL: [(Extra, &'static str, (&'static str, &'static str)); 5] = [
-        (Extra::Saving, "saving", w::SAVING), (Extra::Investing, "investing", w::INVESTING), (Extra::Goals, "goals", w::GOALS),
-        (Extra::Budgets, "budgets", w::BUDGETS), (Extra::Forecast, "end-of-month", w::FORECAST),
+impl Feature {
+    pub const ALL: [(Feature, &'static str); 8] = [
+        (Feature::Bills, "bills"), (Feature::Debts, "debts"), (Feature::Saving, "saving"), (Feature::Investing, "investing"),
+        (Feature::Goals, "goals"), (Feature::Budgets, "budgets"), (Feature::Forecast, "end-of-month"), (Feature::Reports, "reports"),
     ];
+    pub fn id(self) -> &'static str {
+        Feature::ALL.iter().find(|f| f.0 == self).map_or("", |f| f.1)
+    }
+    pub fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Feature::Bills => (w::bills(), w::bills_sub()),
+            Feature::Debts => (w::debts(), w::debts_sub()),
+            Feature::Saving => (w::saving(), w::saving_sub()),
+            Feature::Investing => (w::investing(), w::investing_sub()),
+            Feature::Goals => (w::goals(), w::goals_sub()),
+            Feature::Budgets => (w::budgets(), w::budgets_sub()),
+            Feature::Forecast => (w::forecast(), w::forecast_sub()),
+            Feature::Reports => (w::reports(), w::reports_sub()),
+        }
+    }
 }
 
 impl Page {
     pub fn parse(hash: &str) -> Page {
         let mut p = hash.trim_start_matches(['#', '/']).splitn(2, '/');
         match (p.next().unwrap_or(""), p.next()) {
-            ("bills", _) => Page::Bills,
+            ("all", _) => Page::All,
             ("accounts", None) => Page::Accounts,
             ("accounts", Some(id)) => Page::Account(id.into()),
             ("people", Some(id)) => Page::Person(id.into()),
-            ("more", None) => Page::More,
-            ("more", Some("reports")) => Page::Reports,
-            ("more", Some("months")) => Page::Months,
-            ("more", Some("extras")) => Page::Extras,
-            ("more", Some("settings")) => Page::Settings,
-            ("more", Some("search")) => Page::Search,
-            ("more", Some("examples")) => Page::Examples,
-            ("more", Some(name)) => Extra::ALL.iter().find(|e| e.1 == name).map_or(Page::More, |e| Page::Extra(e.0)),
-            _ => Page::Today,
+            ("more", _) => Page::More,
+            ("settings", part) => Page::Settings { features: part == Some("features") },
+            ("examples", _) => Page::Examples,
+            (name, _) => Feature::ALL.iter().find(|f| f.1 == name).map_or(Page::Home, |f| Page::Feature(f.0)),
         }
     }
+}
+
+/// How it looks. The places of things are the same in all three.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Look {
+    Purple,
+    Navy,
+    Green,
+}
+impl Look {
+    pub const ALL: [(Look, &'static str, &'static str); 3] = [(Look::Purple, "purple", "d1"), (Look::Navy, "navy", "d2"), (Look::Green, "green", "d3")];
+    fn named(name: &str) -> Look {
+        Look::ALL.iter().find(|l| l.1 == name).map_or(Look::Purple, |l| l.0)
+    }
+    fn of(self) -> (&'static str, &'static str) {
+        Look::ALL.iter().find(|l| l.0 == self).map_or(("", ""), |l| (l.1, l.2))
+    }
+}
+
+/// The side menu shows from `wide`, with words from `words`. `short` leaves out a line here and there.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Size {
+    pub wide: bool,
+    words: bool,
+    pub short: bool,
+}
+impl Size {
+    fn now() -> Size {
+        let n = |v: Result<JsValue, JsValue>| v.ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let (x, y) = (n(window().inner_width()), n(window().inner_height()));
+        Size { wide: x >= 1100.0, words: x >= 1240.0, short: y < 830.0 }
+    }
+}
+
+fn device_is_dark() -> bool {
+    window().match_media("(prefers-color-scheme: dark)").ok().flatten().is_some_and(|m| m.matches())
+}
+fn device_lang() -> usize {
+    let lang = window().navigator().language().unwrap_or_default();
+    w::LANGS.iter().position(|l| lang.starts_with(l.0)).unwrap_or(2)
 }
 
 #[derive(Clone, PartialEq)]
@@ -105,11 +151,12 @@ pub struct App {
     pub sample: RwSignal<Option<Sample>>,
     /// Everything the user typed.
     pub book: RwSignal<Book>,
-    /// The same book with the percentages at 0 when Saving or Investing is off. The screens read this one.
+    /// The same book as the screens show it: the percentages at 0 when Saving or Investing is off,
+    /// and the names the app gave in the language of the user.
     pub view: Memo<Book>,
-    pub extras: RwSignal<Vec<Extra>>,
+    pub features: RwSignal<Vec<Feature>>,
     pub today: RwSignal<Day>,
-    /// The day chosen on the rose.
+    /// The day chosen in the week of the first screen.
     pub day: RwSignal<Day>,
     pub now: Memo<DayView>,
     pub page: RwSignal<Page>,
@@ -119,13 +166,20 @@ pub struct App {
     pub asked_unusual: RwSignal<bool>,
     /// "Not now" to setting money aside.
     pub not_now: RwSignal<bool>,
-    pub knows_rose: RwSignal<bool>,
     pub quick: RwSignal<Vec<Quick>>,
     /// Days before a bill, 0 is off.
     pub reminder: RwSignal<u32>,
-    /// Goes up when the size or the colours change, so the roses draw again.
-    pub look: RwSignal<u32>,
-    pub opened: StoredValue<bool>,
+    /// Typed in the search box.
+    pub search: RwSignal<String>,
+    /// The language and the currency, as places in their lists. Everything is drawn again when they change.
+    pub words: RwSignal<(usize, usize)>,
+    /// The language the user chose. `None` follows the device.
+    lang: RwSignal<Option<String>>,
+    pub look: RwSignal<Look>,
+    /// `None` follows the device.
+    pub dark: RwSignal<Option<bool>>,
+    device_dark: RwSignal<bool>,
+    pub size: RwSignal<Size>,
     /// The rows of the file, as last written.
     kept: StoredValue<Vec<Row>>,
     writing: StoredValue<bool>,
@@ -135,11 +189,15 @@ pub struct App {
 impl App {
     /// The preview, with examples. Nothing is kept.
     pub fn preview() -> App {
-        let search = window().location().search().unwrap_or_default();
-        let s = Sample::named(search.split("sample=").nth(1).unwrap_or("").split('&').next().unwrap_or(""));
+        let query = window().location().search().unwrap_or_default();
+        let find = |name: &str| query.trim_start_matches('?').split('&').find_map(|p| p.strip_prefix(name)?.strip_prefix('=')).map(String::from);
+        let s = Sample::named(&find("sample").unwrap_or_default());
         let (book, today) = sample::book(s);
         let mut saved = Saved { book, ..Saved::default() };
-        saved.settings.extras = s.extras().iter().map(|e| e.id().to_string()).collect();
+        saved.settings.features = s.features().iter().map(|e| e.id().to_string()).collect();
+        saved.device.look = find("look");
+        saved.device.lang = find("lang");
+        saved.device.dark = find("dark").map(|d| d == "1");
         App::new(Some(s), saved, today, vec![])
     }
 
@@ -155,18 +213,31 @@ impl App {
 
     fn new(sample: Option<Sample>, saved: Saved, today: Day, kept: Vec<Row>) -> App {
         let Saved { book, settings, device } = saved;
-        let extras: Vec<Extra> = Extra::ALL.iter().filter(|e| settings.extras.iter().any(|x| x == e.1)).map(|e| e.0).collect();
-        let (book, today, extras) = (RwSignal::new(book), RwSignal::new(today), RwSignal::new(extras));
+        let features: Vec<Feature> = Feature::ALL.iter().filter(|f| settings.features.iter().any(|x| x == f.1)).map(|f| f.0).collect();
+        let lang = device.lang.as_ref().and_then(|l| w::LANGS.iter().position(|x| x.0 == l)).unwrap_or_else(device_lang);
+        w::set(lang, settings.currency);
+        let (sample, words) = (RwSignal::new(sample), RwSignal::new((lang, settings.currency.min(2))));
+        let (book, today, features) = (RwSignal::new(book), RwSignal::new(today), RwSignal::new(features));
         let view = Memo::new(move |_| {
-            let (mut b, on) = (book.get(), extras.get());
+            words.track();
+            let (mut b, on) = (book.get(), features.get());
             for r in &mut b.rates {
-                r.save *= on.contains(&Extra::Saving) as i64;
-                r.invest *= on.contains(&Extra::Investing) as i64;
+                r.save *= on.contains(&Feature::Saving) as i64;
+                r.invest *= on.contains(&Feature::Investing) as i64;
+            }
+            let all = sample.with(Option::is_some);
+            let rename = |mine: bool, name: &mut String| if let Some(n) = w::known(name).filter(|_| mine) { *name = n.into() };
+            b.categories.iter_mut().for_each(|c| rename(c.id == c.name.to_lowercase(), &mut c.name));
+            b.accounts.iter_mut().for_each(|a| rename(all || a.id == "cash", &mut a.name));
+            if all {
+                b.entries.iter_mut().for_each(|e| rename(true, &mut e.name));
+                b.rules.iter_mut().for_each(|r| rename(true, &mut r.name));
+                b.goals.iter_mut().for_each(|g| rename(true, &mut g.name));
             }
             b
         });
         App {
-            sample: RwSignal::new(sample), book, view, extras, today,
+            sample, book, view, features, today, words,
             day: RwSignal::new(today.get_untracked()),
             now: Memo::new(move |_| view.with(|b| b.day(today.get()))),
             page: RwSignal::new(Page::parse(&window().location().hash().unwrap_or_default())),
@@ -175,11 +246,14 @@ impl App {
             agreed: RwSignal::new(device.agreed),
             asked_unusual: RwSignal::new(false),
             not_now: RwSignal::new(false),
-            knows_rose: RwSignal::new(device.knows_rose),
             quick: RwSignal::new(settings.quick),
             reminder: RwSignal::new(settings.reminder),
-            look: RwSignal::new(0),
-            opened: StoredValue::new(false),
+            search: RwSignal::new(String::new()),
+            lang: RwSignal::new(device.lang),
+            look: RwSignal::new(Look::named(device.look.as_deref().unwrap_or_default())),
+            dark: RwSignal::new(device.dark),
+            device_dark: RwSignal::new(device_is_dark()),
+            size: RwSignal::new(Size::now()),
             kept: StoredValue::new(kept),
             writing: StoredValue::new(false),
             toasts: StoredValue::new(0),
@@ -187,11 +261,50 @@ impl App {
     }
 
     fn saved(self) -> Saved {
+        let look = self.look.get();
         Saved {
             book: self.book.get(),
-            settings: Settings { extras: self.extras.get().iter().map(|e| e.id().to_string()).collect(), reminder: self.reminder.get(), quick: self.quick.get() },
-            device: Device { agreed: self.agreed.get(), knows_rose: self.knows_rose.get() },
+            settings: Settings {
+                features: self.features.get().iter().map(|f| f.id().to_string()).collect(),
+                currency: self.words.get().1, reminder: self.reminder.get(), quick: self.quick.get(),
+            },
+            device: Device { agreed: self.agreed.get(), look: (look != Look::Purple).then(|| look.of().0.into()), dark: self.dark.get(), lang: self.lang.get() },
         }
+    }
+
+    pub fn is_dark(self) -> bool {
+        self.dark.get().unwrap_or(self.device_dark.get())
+    }
+    pub fn wide(self) -> bool {
+        self.size.get().wide
+    }
+    /// The classes of the whole app: its look and its size.
+    pub fn class(self) -> String {
+        let s = self.size.get();
+        let on = |yes: bool, name: &'static str| if yes { name } else { "" };
+        format!("app {} {}{}{}{}", self.look.get().of().1, if s.wide { "c" } else { "p" }, on(self.is_dark(), " dark"), on(s.wide && !s.words, " slim"), on(s.short, " short"))
+    }
+    /// The window or the colours of the device changed.
+    pub fn measure(self) {
+        let s = Size::now();
+        if self.size.get_untracked() != s {
+            self.size.set(s);
+        }
+        if self.device_dark.get_untracked() != device_is_dark() {
+            self.device_dark.set(device_is_dark());
+        }
+    }
+    pub fn set_lang(self, i: usize) {
+        self.lang.set(Some(w::LANGS[i].0.into()));
+        self.set_words(i, self.words.get_untracked().1);
+    }
+    pub fn set_currency(self, i: usize) {
+        self.set_words(self.words.get_untracked().0, i);
+    }
+    fn set_words(self, lang: usize, currency: usize) {
+        w::set(lang, currency);
+        self.toast.set(None);
+        self.words.set((lang, currency));
     }
 
     /// Writes one state at a time, until the file holds the last one.
@@ -238,18 +351,18 @@ impl App {
         self.toast.set(None);
         self.asked_unusual.set(false);
         self.not_now.set(false);
-        self.extras.set(s.extras());
+        self.features.set(s.features());
         self.today.set(today);
         self.day.set(today);
         self.book.set(book);
         self.go("");
     }
 
-    pub fn has(self, e: Extra) -> bool {
-        self.extras.with(|x| x.contains(&e))
+    pub fn has(self, f: Feature) -> bool {
+        self.features.with(|x| x.contains(&f))
     }
-    pub fn switch(self, e: Extra) {
-        self.extras.update(|x| if x.contains(&e) { x.retain(|y| *y != e) } else { x.push(e) });
+    pub fn switch(self, f: Feature) {
+        self.features.update(|x| if x.contains(&f) { x.retain(|y| *y != f) } else { x.push(f) });
     }
 
     pub fn go(self, path: &str) {
@@ -285,34 +398,24 @@ impl App {
         set_timeout(move || if self.toasts.get_value() == mine { self.toast.set(None) }, std::time::Duration::from_secs(6));
     }
 
-    /// Answers a planned item. Adding uses the due date, not today.
+    /// Answers a planned item. Adding uses the due date, or today when it is paid before.
     pub fn answer(self, o: &Occurrence, amount: Option<Cents>) {
         let (id, on, o) = (device::new_id(), self.today.get_untracked(), o.clone());
-        self.change(if amount.is_some() { w::ADDED } else { w::NOT_ADDED }, |b| {
+        self.change(if amount.is_some() { w::added() } else { w::not_added() }, |b| {
             if let Some(amount) = amount {
                 let kind = if o.income { Kind::Income } else { Kind::Expense };
                 b.entries.push(Entry {
                     id, category: o.category.clone(), planned: Some(o.id.clone()), counts: o.counts,
-                    ..Entry::new(kind, amount, o.due, &o.account, &o.name)
+                    ..Entry::new(kind, amount, o.due.min(on), &o.account, &o.name)
                 });
             }
             b.answers.push(Answer { occurrence: o.id, on, added: amount.is_some() });
         });
     }
-
-    pub fn step_day(self, by: i32) {
-        let (today, now) = (self.today.get_untracked(), self.now.get_untracked());
-        let d = self.day.get_untracked().add(by);
-        self.day.set(d.clamp(now.period.from, today));
-    }
 }
 
 pub fn app() -> App {
     expect_context()
-}
-
-pub fn reduced_motion() -> bool {
-    window().match_media("(prefers-reduced-motion: reduce)").ok().flatten().is_some_and(|m| m.matches())
 }
 
 pub fn is_typing(ev: &web_sys::KeyboardEvent) -> bool {

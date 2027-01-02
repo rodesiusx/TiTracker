@@ -50,3 +50,16 @@ pub async fn save(before: &[Row], after: &[Row]) -> Result<(), String> {
     js_sys::Reflect::set(&args, &"rows".into(), &json.into()).map_err(text)?;
     invoke("save", args.into()).await.map(|_| ()).map_err(text)
 }
+
+/// Gives the colours of the page to the bars of the phone. Only the Android app has them.
+pub fn paint(dark: bool) {
+    let paint = || {
+        let bars = js_sys::Reflect::get(&window(), &"Bars".into()).ok().filter(|b| !b.is_undefined())?;
+        let style = window().get_computed_style(&document().query_selector(".app").ok()??).ok()??;
+        let color = |name: &str| style.get_property_value(name).unwrap_or_default().trim().to_string();
+        let paint: js_sys::Function = js_sys::Reflect::get(&bars, &"paint".into()).ok()?.dyn_into().ok()?;
+        let bottom = color("--nav");
+        paint.call3(&bars, &color("--bg").into(), &bottom.into(), &dark.into()).ok()
+    };
+    let _ = paint();
+}

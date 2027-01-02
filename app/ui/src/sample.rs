@@ -1,5 +1,5 @@
 //! Sample books for the preview. The January ones use the worked examples of the brief.
-use crate::app::Extra;
+use crate::app::Feature;
 use money::*;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -23,17 +23,17 @@ impl Sample {
         (Sample::Short, "short", "Example: not enough money"),
         (Sample::Empty, "empty", "Example: nothing added yet"),
         (Sample::First, "first", "Example: saving is on, income day"),
-        (Sample::January, "january", "Example: every extra is on"),
+        (Sample::January, "january", "Example: every feature is on"),
         (Sample::Year, "year", "Example: a full year"),
     ];
     pub fn named(name: &str) -> Sample {
         Sample::ALL.iter().find(|s| s.1 == name).map_or(Sample::Now, |s| s.0)
     }
-    pub fn extras(self) -> Vec<Extra> {
+    pub fn features(self) -> Vec<Feature> {
         match self {
-            Sample::First => vec![Extra::Saving],
-            Sample::January => Extra::ALL.map(|e| e.0).into(),
-            _ => vec![],
+            Sample::First => vec![Feature::Bills, Feature::Debts, Feature::Saving],
+            Sample::January | Sample::Year => Feature::ALL.map(|f| f.0).into(),
+            _ => vec![Feature::Bills, Feature::Debts],
         }
     }
 }
@@ -151,7 +151,7 @@ pub fn book(s: Sample) -> (Book, Day) {
     (b, today)
 }
 
-/// Invented spending for 2026, to see twelve roses. Ends on Friday 18 December, like the picture.
+/// Invented spending for 2026, to see full months.
 fn year() -> (Book, Day) {
     let today = Day::new(2026, 12, 18);
     let start = Day::new(2026, 1, 1);
@@ -198,7 +198,7 @@ fn year() -> (Book, Day) {
         Entry { category: Some("other".into()), ..Entry::new(Kind::Income, 6_000, today, "cash", "Old book sold") },
     ]);
     b.entries.last_mut().unwrap().counts = false;
-    // Choose the opening so that the day ends on the number of the picture.
+    // A round number to check.
     b.accounts[1].opening += 124_000 - b.day(today).free;
     (b, today)
 }
@@ -210,8 +210,8 @@ mod tests {
     fn free(s: Sample) -> Cents {
         let (mut b, today) = book(s);
         for r in &mut b.rates {
-            r.save *= s.extras().contains(&Extra::Saving) as i64;
-            r.invest *= s.extras().contains(&Extra::Investing) as i64;
+            r.save *= s.features().contains(&Feature::Saving) as i64;
+            r.invest *= s.features().contains(&Feature::Investing) as i64;
         }
         b.day(today).free
     }

@@ -1,6 +1,6 @@
 //! Uses the real app the way a person does, and checks what it shows. For tests only, never shipped.
 //!
-//! probe first <port> <folder>   a new app: agree, type cash, add one expense in Arabic with numbers
+//! probe first <port> <folder>   a new app: agree, type cash, add one expense in Arabic with numbers, choose navy and Arabic
 //! probe again <port> <folder>   after a restart: all of it must still be there
 //!
 //! Finger and keyboard go through adb when ANDROID is set to the density of the screen.
@@ -163,8 +163,15 @@ fn button(text: &str) -> String {
     format!("//button[normalize-space()='{text}']")
 }
 fn has(text: &str) -> String {
-    format!("//body//*[contains(normalize-space(text()),'{text}')]")
+    format!("//body//*[contains(normalize-space(.),'{text}')]")
 }
+fn link(page: &str) -> String {
+    format!("//a[@href='#/{page}']")
+}
+
+const AMOUNT: &str = "//dialog//input[@class='amount']";
+const ADD: &str = "//button[@aria-label='Add expense' or normalize-space()='Add expense']";
+const SAVE: &str = "//dialog//button[@type='submit']";
 
 fn main() {
     let a: Vec<String> = env::args().collect();
@@ -173,55 +180,68 @@ fn main() {
     let mut app = App::connect(port, folder);
     app.ask("DOM.enable", json!({})).expect("DOM");
     let row = format!("//main//*[contains(text(),'{NAME}')]");
+    let phone = app.density.is_some();
     if step == "first" {
         app.see(&has("Before you start"));
         app.shot("agreement");
         app.touch("//input[@type='checkbox']");
         app.touch(&button("Continue"));
-        app.see("//canvas");
+        app.see("//nav");
+        app.shot("new");
         app.touch(&button("Type how much cash you have"));
-        app.touch("//dialog//input[@inputmode='decimal']");
-        app.write("3000");
+        app.see(AMOUNT);
+        if phone {
+            // The keys of the app, not the keyboard of the phone.
+            for key in ["3", "0", "0", "0"] {
+                app.touch(&format!("//div[@class='pad']{}", button(key)));
+            }
+        } else {
+            app.write("3000");
+        }
         app.shot("cash");
-        app.touch("//dialog//button[contains(@class,'main')]");
-        app.see(&has("left until"));
-        app.see(&has("Grey petals are days that have not come yet."));
-        app.shot("rose");
-        app.touch(&button("Close"));
-        app.touch(&button("Add expense"));
-        app.touch("//dialog//input[@class='amount']");
+        app.touch(SAVE);
+        app.see("//section[@class='bal']//bdi[text()='3,000']");
+        app.touch(ADD);
+        app.touch(AMOUNT);
         app.write("47");
         app.touch("//dialog//input[@list='names']");
         app.write(NAME);
         app.shot("typing");
-        app.touch("//dialog//button[normalize-space()='Save']");
+        app.touch(SAVE);
         app.see(&row);
+        app.see("//section[@class='bal']//bdi[text()='2,953']");
         app.shot("saved");
-        if app.density.is_some() {
-            app.touch(&button("Add expense"));
-            app.see("//dialog//input[@class='amount']");
-            // The first Back closes the keyboard, the next one the sheet, and the app stays.
-            for _ in 0..2 {
-                adb(&["shell", "input", "keyevent", "4"]);
-                sleep(Duration::from_millis(900));
-            }
-            assert!(app.place("//dialog//input[@class='amount']").is_err(), "Back did not close the sheet");
-            app.see(&button("Add expense"));
+        if phone {
+            app.touch(ADD);
+            app.see(AMOUNT);
+            adb(&["shell", "input", "keyevent", "4"]);
+            sleep(Duration::from_millis(900));
+            assert!(app.place(AMOUNT).is_err(), "Back did not close the sheet");
+            app.see(ADD);
         }
+        app.touch(&link("settings"));
+        app.touch(&button("Dark"));
+        app.shot("settings-dark");
+        app.touch(&button("Light"));
+        app.touch(&button("Navy"));
+        app.see("//div[contains(@class,'app d2')]");
+        app.touch(&button("العربية"));
+        app.see("//div[@dir='rtl']");
+        app.shot("settings-navy-arabic");
     } else {
         app.see(&row);
-        app.see(&has("left until"));
-        app.see("//canvas");
-        for once in ["Before you start", "Each petal is one day"] {
-            assert!(app.place(&has(once)).is_err(), "{once}: came back");
-        }
+        app.see("//div[contains(@class,'app d2') and @dir='rtl']");
+        app.see("//section[@class='bal']//bdi[text()='2,953']");
+        assert!(app.place("//*[contains(@class,'agreement')]").is_err(), "the agreement came back");
         app.shot("after-restart");
+        app.touch(&link("bills"));
+        app.see("//section[contains(@class,'cal')]");
+        app.shot("bills");
         // Search finds it by the Arabic word, typed without its marks.
-        app.touch("//nav//a[text()='More']");
-        app.touch("//main//a[contains(@href,'search')]");
+        app.touch(&link("all"));
         app.touch("//input[@type='search']");
         app.write("قهوه");
-        app.see(&has("1 entry, 47 spent"));
+        app.see(&row);
         app.shot("search");
     }
     println!("all good: {step}");

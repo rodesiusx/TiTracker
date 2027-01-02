@@ -1,251 +1,403 @@
-//! Every word the user reads, in one place, so the app can be translated later.
-use money::{Cents, Day, Group, Kind, Unit, Use, missing, money, whole};
+//! Every word the user reads, in one place and in three languages.
+use money::{Cents, Day, Group, Kind, Unit, Use};
+use std::cell::Cell;
 
-// ---- dates ----
+/// Arabic, French, English.
+pub const LANGS: [(&str, &str); 3] = [("ar", "العربية"), ("fr", "Français"), ("en", "English")];
 
-const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
-pub fn month_name(m: u32) -> &'static str {
-    MONTHS[m as usize - 1]
+thread_local! {
+    static LANG: Cell<usize> = const { Cell::new(2) };
+    static CURRENCY: Cell<usize> = const { Cell::new(0) };
 }
-pub fn short_month(m: u32) -> &'static str {
-    &MONTHS[m as usize - 1][..3]
+/// The app draws everything again after this.
+pub fn set(lang: usize, currency: usize) {
+    LANG.set(lang);
+    CURRENCY.set(currency.min(2));
 }
-pub fn day_month(d: Day) -> String {
-    let (_, m, day) = d.ymd();
-    format!("{day} {}", month_name(m))
-}
-pub fn full_day(d: Day) -> String {
-    format!("{} {}", DAYS[d.weekday()], day_month(d))
-}
-/// With the year, when it is not this one.
-pub fn past_day(d: Day, today: Day) -> String {
-    let y = d.ymd().0;
-    if y == today.ymd().0 { day_month(d) } else { format!("{} {y}", day_month(d)) }
-}
-fn in_days(n: i32) -> String {
-    match n {
-        0 => "today".into(),
-        1 => "tomorrow".into(),
-        -1 => "1 day ago".into(),
-        n if n < 0 => format!("{} days ago", -n),
-        n => format!("in {n} days"),
-    }
-}
-pub fn due(d: Day, today: Day) -> String {
-    let n = d.0 - today.0;
-    if n > 30 { full_day(d) } else { format!("{}, {}", full_day(d), in_days(n)) }
-}
-pub fn was_due(d: Day) -> String {
-    format!("It was due on {}.", full_day(d))
+fn lang() -> usize {
+    LANG.get()
 }
 
+/// name: "Arabic", "French", "English";
+macro_rules! words {
+    ($($name:ident: $ar:literal, $fr:literal, $en:literal;)*) => { $(pub fn $name() -> &'static str { [$ar, $fr, $en][lang()] })* };
+}
+/// The same, with {x} and {y} to fill.
+macro_rules! phrases {
+    ($($name:ident: $ar:literal, $fr:literal, $en:literal;)*) => { $(fn $name(x: &str, y: &str) -> String { [$ar, $fr, $en][lang()].replace("{x}", x).replace("{y}", y) })* };
+}
+
+// ---- amounts ----
+
+pub fn currency(i: usize) -> &'static str {
+    [["درهم", "€", "$"], ["MAD", "€", "$"], ["MAD", "€", "$"]][lang()][i.min(2)]
+}
+pub fn cur() -> &'static str {
+    currency(CURRENCY.get())
+}
+/// 1,240.50, or 1 240,50 in French.
+pub fn num(c: Cents) -> String {
+    let s = money::money(c);
+    if lang() == 1 { s.chars().map(|c| match c { ',' => '\u{a0}', '.' => ',', c => c }).collect() } else { s }
+}
+/// An amount inside a sentence. Stays in one piece in Arabic too.
+pub fn amount(c: Cents) -> String {
+    format!("\u{2066}{}\u{2069}\u{a0}{}", num(c), cur())
+}
 /// Keeps an Arabic name from mixing with the words and numbers around it.
 fn name(s: &str) -> String {
     format!("\u{2068}{s}\u{2069}")
 }
 
+// ---- dates ----
+
+const MONTHS: [[&str; 12]; 3] = [
+    ["يناير", "فبراير", "مارس", "أبريل", "ماي", "يونيو", "يوليوز", "غشت", "شتنبر", "أكتوبر", "نونبر", "دجنبر"],
+    ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"],
+    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+];
+const SHORT_MONTHS: [[&str; 12]; 3] = [
+    MONTHS[0],
+    ["Jan", "Fév", "Mars", "Avr", "Mai", "Juin", "Juil", "Août", "Sept", "Oct", "Nov", "Déc"],
+    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+];
+const DAYS: [[&str; 7]; 3] = [
+    ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"],
+    ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"],
+    ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+];
+const SHORT_DAYS: [[&str; 7]; 3] = [
+    ["أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"],
+    ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."],
+    ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+];
+
+fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
+pub fn month_name(m: u32) -> String {
+    capital(MONTHS[lang()][m as usize - 1])
+}
+pub fn short_month(m: u32) -> &'static str {
+    SHORT_MONTHS[lang()][m as usize - 1]
+}
+pub fn short_day(d: Day) -> &'static str {
+    SHORT_DAYS[lang()][d.weekday()]
+}
+pub fn day_month(d: Day) -> String {
+    let (_, m, day) = d.ymd();
+    format!("{day}{} {}", if lang() == 1 && day == 1 { "er" } else { "" }, MONTHS[lang()][m as usize - 1])
+}
+pub fn full_day(d: Day) -> String {
+    format!("{} {}", DAYS[lang()][d.weekday()], day_month(d))
+}
+/// The name of a month, or its two ends when it does not start on the 1st.
+pub fn month(p: money::Period) -> String {
+    let (y, m, d) = p.from.ymd();
+    if d == 1 { format!("{} {y}", month_name(m)) } else { format!("{} – {}", day_month(p.from), day_month(p.to)) }
+}
+/// With the year, when it is not this one.
+pub fn past_day(d: Day, today: Day) -> String {
+    let y = d.ymd().0;
+    match today.0 - d.0 {
+        0 => today_().into(),
+        1 => yesterday().into(),
+        _ if y == today.ymd().0 => full_day(d),
+        _ => format!("{} {y}", day_month(d)),
+    }
+}
+fn days(n: i32) -> String {
+    match (lang(), n) {
+        (0, 1) => "يوم واحد".into(),
+        (0, 2) => "يومين".into(),
+        (0, 3..=10) => format!("{n} أيام"),
+        (0, _) => format!("{n} يوما"),
+        (1, _) => format!("{n} jour{}", if n == 1 { "" } else { "s" }),
+        _ => format!("{n} day{}", if n == 1 { "" } else { "s" }),
+    }
+}
+phrases! {
+    in_: "بعد {x}", "Dans {x}", "In {x}";
+    was_due_: "كان يوم {x}", "C’était le {x}", "Was due on {x}";
+    paid_on_: "يوم {x}", "Le {x}", "On {x}";
+}
+/// When a bill comes: in 6 days, tomorrow, or its date when it is far.
+pub fn due(d: Day, today: Day) -> String {
+    match d.0 - today.0 {
+        n if n < 0 => was_due_(&day_month(d), ""),
+        0 => today_().into(),
+        1 => tomorrow().into(),
+        n if n > 31 => past_day(d, today),
+        n => in_(&days(n), ""),
+    }
+}
+pub fn paid_on(d: Day) -> String {
+    paid_on_(&day_month(d), "")
+}
+
+// ---- names the app gives ----
+
+/// The names of a new user, and of the examples. Written in English in the file, until the user changes them.
+pub fn known(s: &str) -> Option<&'static str> {
+    const NAMES: [[&str; 3]; 34] = [
+        ["كاش", "Espèces", "Cash"], ["البنك", "Banque", "Bank"], ["المدخرات", "Épargne", "Savings"], ["صندوق الاستثمار", "Fonds", "Fund"],
+        ["الأكل", "Alimentation", "Food"], ["النقل", "Transport", "Transport"], ["التسوق", "Achats", "Shopping"], ["الفواتير", "Factures", "Bills"],
+        ["الصحة", "Santé", "Health"], ["الترفيه", "Loisirs", "Fun"], ["الدراسة", "Études", "Education"], ["السفر", "Voyages", "Travel"],
+        ["الهدايا", "Cadeaux", "Gifts"], ["الراتب", "Salaire", "Salary"], ["أخرى", "Divers", "Other"],
+        ["قهوة", "Café", "Coffee"], ["الغداء", "Déjeuner", "Lunch"], ["طاكسي", "Taxi", "Taxi"], ["التقدية", "Courses", "Groceries"],
+        ["الإنترنت", "Internet", "Internet"], ["الرياضة", "Sport", "Gym"], ["الكراء", "Loyer", "Rent"], ["حاسوب", "Ordinateur", "Laptop"],
+        ["الصيدلية", "Pharmacie", "Pharmacy"], ["العشاء", "Dîner", "Dinner"], ["حذاء", "Chaussures", "Shoes"], ["سينما", "Cinéma", "Cinema"],
+        ["هدية", "Cadeau", "Gift"], ["حافلة", "Bus", "Bus"], ["ملابس", "Vêtements", "Clothes"], ["سفر", "Voyage", "Trip"],
+        ["حفلة", "Concert", "Concert"], ["بيع كتاب قديم", "Vieux livre vendu", "Old book sold"], ["هدية عيد الميلاد", "Cadeau d’anniversaire", "Birthday gift"],
+    ];
+    NAMES.iter().find(|n| n[2] == s).map(|n| n[lang()])
+}
+
 // ---- pages ----
 
-pub const TODAY: &str = "Today";
-pub const BILLS: &str = "Bills";
-pub const ACCOUNTS: &str = "Accounts";
-pub const MORE: &str = "More";
-pub const REPORTS: &str = "Reports";
-pub const YOUR_MONTHS: &str = "Your months";
-pub const EXTRAS: &str = "Extras";
-pub const SETTINGS: &str = "Settings";
-pub const EXAMPLES: &str = "Examples (only in this preview)";
-pub const SEARCH: &str = "Search";
-pub const PAGES: &str = "Pages";
+words! {
+    today_: "اليوم", "Aujourd’hui", "Today";
+    yesterday: "أمس", "Hier", "Yesterday";
+    tomorrow: "غدا", "Demain", "Tomorrow";
+    home: "الرئيسية", "Accueil", "Home";
+    all: "المعاملات", "Opérations", "Transactions";
+    bills: "الفواتير", "Factures", "Bills";
+    accounts: "الحسابات", "Comptes", "Accounts";
+    more: "المزيد", "Plus", "More";
+    settings: "الإعدادات", "Réglages", "Settings";
+    system: "إعدادات النظام", "Système", "System settings";
+    features: "إعدادات الخصائص", "Fonctions", "Feature settings";
+    system_sub: "اللغة والعملة والمظهر", "Langue, devise, apparence", "Language, currency, look";
+    features_sub: "اختر ما يظهر في التطبيق", "Choisissez ce que l’app montre", "Choose what the app shows";
+    examples: "أمثلة (في هذه التجربة فقط)", "Exemples (dans cet aperçu)", "Examples (only in this preview)";
+    examples_are: "هذه أرقام للمثال. ما تضيفه هنا لا يبقى محفوظا.", "Ce sont des exemples. Ce que vous ajoutez ici n’est pas gardé.", "These numbers are examples. What you add here is not kept.";
+    menu: "القائمة", "Menu", "Menu";
+}
 
 // ---- buttons ----
 
-pub const ADD: &str = "Add";
-pub const SAVE: &str = "Save";
-pub const DELETE: &str = "Delete";
-pub const CLOSE: &str = "Close";
-pub const UNDO: &str = "Undo";
-pub const CHANGE: &str = "Change";
-pub const NOT_THIS_TIME: &str = "Not this time";
-pub const NOT_NOW: &str = "Not now";
-pub const CHANGE_AMOUNT: &str = "Change amount";
-pub const MOVE: &str = "Move";
-pub const MOVE_MONEY: &str = "Move money";
+words! {
+    add: "إضافة", "Ajouter", "Add";
+    save: "حفظ", "Enregistrer", "Save";
+    delete: "حذف", "Supprimer", "Delete";
+    cancel: "إلغاء", "Annuler", "Cancel";
+    close: "إغلاق", "Fermer", "Close";
+    back: "رجوع", "Retour", "Back";
+    next: "التالي", "Suivant", "Next";
+    prev: "السابق", "Précédent", "Previous";
+    undo: "تراجع", "Annuler", "Undo";
+    edit: "تعديل", "Modifier", "Edit";
+    see_all: "عرض الكل", "Tout voir", "See all";
+    not_this_time: "ليس هذه المرة", "Pas cette fois", "Not this time";
+    not_now: "ليس الآن", "Pas maintenant", "Not now";
+    change_amount: "تغيير المبلغ", "Changer le montant", "Change amount";
+    move_money: "نقل فلوس", "Déplacer de l’argent", "Move money";
+    move_: "نقل", "Déplacer", "Move";
+}
 
 // ---- first opening ----
 
-pub const BEFORE: &str = "Before you start";
-pub const AGREEMENT: [&str; 3] = [
-    "T tracker only calculates and shows what you type. You decide everything about your money.",
-    "The app gives no financial advice and takes no responsibility for your decisions, or for mistakes or lost data.",
-    "Your data stays on your devices, so keep a backup.",
-];
-pub const AGREE: &str = "I have read this and I agree";
-pub const CONTINUE: &str = "Continue";
-
-// ---- today ----
-
-pub const CAN_SPEND: &str = "You can spend today";
-pub const ARE_MISSING: &str = "You are missing";
-pub const DIRHAMS: &str = "dirhams";
-pub const SPENT: &str = "dirhams spent";
-pub const ADD_EXPENSE: &str = "Add expense";
-pub const FIRST_EXPENSE: &str = "Add your first expense";
-pub const TYPE_CASH: &str = "Type how much cash you have";
-pub const BACK_TO_TODAY: &str = "Back to today";
-pub const ROSE: &str = "Each petal is one day. A long petal means you spent little that day. Grey petals are days that have not come yet.";
-pub const DAYS_OF_MONTH: &str = "Days of the month";
-pub const NOTHING_TODAY: &str = "Nothing today yet.";
-pub const NOTHING_THAT_DAY: &str = "Nothing on this day.";
-
-pub fn left_until(c: Cents, to: Day) -> String {
-    format!("{} left until {}", whole(c), day_month(to))
+words! {
+    before: "قبل أن تبدأ", "Avant de commencer", "Before you start";
+    agree: "قرأت هذا وأنا موافق", "J’ai lu et j’accepte", "I have read this and I agree";
+    continue_: "متابعة", "Continuer", "Continue";
+    the_agreement: "الاتفاق", "L’accord", "The agreement";
+    agreement_1: "‏T tracker يحسب ويعرض ما تكتبه فقط. أنت من يقرر كل شيء في فلوسك.", "T tracker calcule et montre seulement ce que vous écrivez. Vous décidez de tout pour votre argent.", "T tracker only calculates and shows what you type. You decide everything about your money.";
+    agreement_2: "التطبيق لا يعطي نصائح مالية، وليس مسؤولا عن قراراتك، ولا عن الأخطاء أو ضياع البيانات.", "L’app ne donne aucun conseil financier. Elle n’est pas responsable de vos décisions, ni des erreurs ou des données perdues.", "The app gives no financial advice and takes no responsibility for your decisions, or for mistakes or lost data.";
+    agreement_3: "بياناتك تبقى في أجهزتك، لذلك احتفظ بنسخة احتياطية.", "Vos données restent sur vos appareils, gardez donc une copie de sauvegarde.", "Your data stays on your devices, so keep a backup.";
 }
-pub fn over_today(c: Cents) -> String {
-    format!("You spent {} more than today's part.", missing(c))
+phrases! { agreed_on_: "وافقت يوم {x}", "Accepté le {x}", "You agreed on {x}"; }
+pub fn agreed_on(d: Day) -> String {
+    agreed_on_(&day_month(d), "")
 }
-pub fn that_day(allowance: Cents) -> String {
-    format!("You could spend {} that day.", whole(allowance))
+
+// ---- home ----
+
+words! {
+    have: "عندك الآن", "Vous avez maintenant", "You have now";
+    income_month: "دخل لك هذا الشهر", "Reçu ce mois-ci", "Income this month";
+    spent_month: "صرفت هذا الشهر", "Dépensé ce mois-ci", "Spent this month";
+    by_month: "ما صرفت كل شهر", "Dépensé par mois", "Spent each month";
+    by_category: "على ماذا صرفت", "Dépensé pour quoi", "What you spent on";
+    latest: "آخر المعاملات", "Dernières opérations", "Latest transactions";
+    upcoming: "فواتير قادمة", "Factures à venir", "Upcoming bills";
+    add_expense: "أضف مصروفا", "Ajouter une dépense", "Add expense";
+    first_expense: "أضف أول مصروف", "Ajouter la première dépense", "Add your first expense";
+    type_cash: "اكتب كم عندك كاش", "Écrire combien j’ai en espèces", "Type how much cash you have";
+    start_here: "ابدأ من هنا", "Commencez ici", "Start here";
+    nothing_day: "لا شيء في هذا اليوم.", "Rien ce jour-là.", "Nothing on this day.";
+    day_future: "هذا اليوم لم يأت بعد.", "Ce jour n’est pas encore venu.", "This day has not come yet.";
+    nothing_spent: "لم تصرف شيئا بعد هذا الشهر.", "Rien dépensé pour le moment ce mois-ci.", "Nothing spent yet this month.";
+    after_bills: "بعد الفواتير", "Après les factures", "After the bills";
+    left_for_you: "الباقي لك", "Il vous reste", "Left for you";
+    unusual: "هل تنتظر هذا الشهر مصروفا غير معتاد؟ مثلا سفر أو عيد ميلاد أو العيد.", "Attendez-vous ce mois-ci une dépense inhabituelle ? Par exemple un voyage, un anniversaire, l’Aïd.", "Do you expect an expense this month that you do not usually have? For example a trip, a birthday, Eid.";
+    yes_add: "نعم، أضفه", "Oui, l’ajouter", "Yes, add it";
+    no: "لا", "Non", "No";
 }
-pub fn rose_day(d: Day, spent: Cents, allowance: Cents) -> String {
-    format!("{}, {} spent of {}", day_month(d), money(spent), whole(allowance))
+phrases! {
+    so_far_: "{x} حتى اليوم", "{x} en cours", "{x} so far";
+    left_until_: "يبقى لك حتى {x}", "Il vous reste jusqu’au {x}", "Left for you until {x}";
+    over_have_: "صرفت {x} أكثر مما عندك.", "Vous avez dépensé {x} de plus que ce que vous avez.", "You spent {x} more than you have.";
+    short_: "ينقصك {x} للفواتير حتى {y}.", "Il vous manque {x} pour les factures jusqu’au {y}.", "You are {x} short for the bills until {y}.";
+    ask_: "{x}، {y}. هل دفعتها؟", "{x}, {y}. C’est payé ?", "{x}, {y}. Did you pay it?";
+    ask_income_: "{x}، {y}. هل وصلك؟", "{x}, {y}. C’est arrivé ?", "{x}, {y}. Did you get it?";
+    aside_: "هل تضع {x} جانبا في {y}؟", "Mettre {x} de côté dans {y} ?", "Set aside {x} in {y}?";
+    aside_part_: "يمكنك الآن وضع {x} جانبا، من أصل {y}.", "Vous pouvez mettre {x} de côté maintenant, sur {y}.", "You can set aside {x} now, of {y}.";
+}
+pub fn so_far(m: u32) -> String {
+    capital(&so_far_(MONTHS[lang()][m as usize - 1], ""))
+}
+pub fn left_until(to: Day) -> String {
+    left_until_(&day_month(to), "")
 }
 pub fn over_have(c: Cents) -> String {
-    format!("You spent {} more than you have.", missing(c))
+    over_have_(&amount(c), "")
 }
 pub fn short_bills(c: Cents, to: Day) -> String {
-    format!("You are {} short for the bills until {}.", missing(c), day_month(to))
+    short_(&amount(c), &day_month(to))
 }
-pub fn ask(what: &str, c: Cents) -> String {
-    format!("{}, {}. Add it?", name(what), money(c))
+pub fn ask(what: &str, c: Cents, income: bool) -> String {
+    if income { ask_income_(&name(what), &amount(c)) } else { ask_(&name(what), &amount(c)) }
 }
-pub const UNUSUAL: &str = "Do you expect an expense this month that you do not usually have? For example a trip, a birthday, Eid.";
-pub const YES_ADD: &str = "Yes, add it";
-pub const NO: &str = "No";
 pub fn set_aside(c: Cents, all: Cents, place: Option<&str>, usage: Use) -> String {
-    let place = place.map_or_else(|| if usage == Use::Save { "savings".into() } else { "investments".into() }, name);
-    if c < all { format!("You can set aside {} of {} now. Move it to {place}?", money(c), money(all)) } else { format!("Set aside {} in {place}?", money(c)) }
+    let place = place.map_or_else(|| if usage == Use::Save { savings_word() } else { investment() }.to_string(), name);
+    if c < all { aside_part_(&amount(c), &amount(all)) } else { aside_(&amount(c), &place) }
 }
 
 // ---- why this number ----
 
-pub const WHY: &str = "Why this number";
-pub const IN_ACCOUNTS_TO_SPEND: &str = "Money you can use";
-pub const BILLS_TO_COME: &str = "Bills still to come";
-pub const DEBTS_TO_PAY: &str = "Debts to pay back this month";
-pub const TO_SET_ASIDE: &str = "To set aside";
-pub const BEFORE_TODAY: &str = "Before what you spent today";
-pub const SPENT_TODAY: &str = "Spent today";
-pub fn until(to: Day) -> String {
-    format!("Left until {}", day_month(to))
+words! {
+    why: "كيف حسبنا هذا؟", "Comment c’est calculé ?", "How is this calculated?";
+    money_to_use: "في الحسابات التي تصرف منها", "Sur les comptes pour dépenser", "In the accounts you spend from";
+    bills_to_come: "فواتير لم تدفعها بعد", "Factures pas encore payées", "Bills not paid yet";
+    debts_to_pay: "ديون ترجعها هذا الشهر", "Dettes à rendre ce mois-ci", "Debts to pay back this month";
+    to_set_aside: "ما ستضعه جانبا", "À mettre de côté", "To set aside";
 }
-pub fn divided(days: i32) -> String {
-    if days == 1 { "For the last day".into() } else { format!("Divided by the {days} days left") }
-}
+phrases! { borrowed_part_: "من هذه الفلوس {x} سلف.", "{x} de cet argent est emprunté.", "{x} of this money is borrowed."; }
 pub fn borrowed_part(c: Cents) -> String {
-    format!("{} of this money is borrowed.", money(c))
+    borrowed_part_(&amount(c), "")
 }
 
 // ---- entries ----
 
-pub const INCOME: &str = "Income";
-pub const OTHER: &str = "Other";
+words! {
+    expense: "مصروف", "Dépense", "Expense";
+    income: "دخل", "Revenu", "Income";
+    debt: "سلف", "Dette", "Debt";
+    other: "أخرى", "Divers", "Other";
+    correction: "تصحيح", "Correction", "Correction";
+    new_value: "قيمة جديدة", "Nouvelle valeur", "New value";
+    i_lent: "سلفت", "J’ai prêté", "I lent";
+    i_borrowed: "تسلفت", "J’ai emprunté", "I borrowed";
+    they_paid: "رجعوها لي", "On m’a remboursé", "They paid me back";
+    i_paid: "رجعتها", "J’ai remboursé", "I paid back";
+    lent_more: "سلفت أكثر", "J’ai prêté plus", "I lent more";
+    borrowed_more: "تسلفت أكثر", "J’ai emprunté plus", "I borrowed more";
+    started_with: "ما كان عندك في البداية", "Ce que vous aviez au début", "What you had at the start";
+}
+phrases! {
+    between_: "من {x} إلى {y}", "De {x} à {y}", "{x} to {y}";
+    move_for_: "نقل، من أجل {x}", "Déplacement, pour {x}", "Move, for {x}";
+}
 pub fn move_between(a: &str, b: &str) -> String {
-    format!("{} to {}", name(a), name(b))
+    between_(&name(a), &name(b))
 }
 pub fn move_for(goal: &str) -> String {
-    format!("Move, for {}", name(goal))
+    move_for_(&name(goal), "")
 }
 pub fn kind(k: Kind) -> &'static str {
     match k {
-        Kind::Expense => "Expense",
-        Kind::Income => "Income",
-        Kind::Move => "Move",
-        Kind::Borrowed => "You borrowed",
-        Kind::Lent => "You lent",
-        Kind::PaidBack => "You paid back",
-        Kind::GotBack => "Paid you back",
-        Kind::FixUp | Kind::FixDown => "Correction",
-        Kind::ValueUp | Kind::ValueDown => "New value",
+        Kind::Expense => expense(),
+        Kind::Income => income(),
+        Kind::Move => move_(),
+        Kind::Borrowed => i_borrowed(),
+        Kind::Lent => i_lent(),
+        Kind::PaidBack => i_paid(),
+        Kind::GotBack => they_paid(),
+        Kind::FixUp | Kind::FixDown => correction(),
+        Kind::ValueUp | Kind::ValueDown => new_value(),
     }
 }
 
-// ---- the + sheet ----
+// ---- the add sheet ----
 
-pub const EDIT: &str = "Edit";
-pub const AMOUNT: &str = "Amount";
-pub const NAME: &str = "Name";
-pub const ACCOUNT: &str = "Account";
-pub const CATEGORY: &str = "Category";
-pub const DATE: &str = "Date";
-pub const NOTE: &str = "Note";
-pub const FROM: &str = "From";
-pub const TO: &str = "To";
-pub const WHO: &str = "Who";
-pub const DEBT: &str = "Debt";
-pub const SOMETHING_ELSE: &str = "Something else";
-pub const COUNTS: &str = "Counts for saving";
-pub const PAY_BACK_BY: &str = "Pay back by (optional)";
-pub const FOR_GOAL: &str = "For a goal";
-pub const NONE: &str = "None";
-pub const I_LENT: &str = "I lent";
-pub const I_BORROWED: &str = "I borrowed";
-pub const THEY_PAID: &str = "They paid me back";
-pub const I_PAID: &str = "I paid back";
-pub const LENT_MORE: &str = "I lent more";
-pub const BORROWED_MORE: &str = "I borrowed more";
-/// The answers already chosen, in one line.
-pub fn chosen(income: bool, d: Option<Day>, today: Day, account: &str, category: &str) -> String {
-    let day = match d {
-        Some(d) if d == today => "Today".into(),
-        Some(d) => day_month(d),
-        None => "No date".into(),
-    };
-    format!("{day}, {} {}, {category}", if income { "to" } else { "from" }, name(account))
+words! {
+    amount_: "المبلغ", "Montant", "Amount";
+    name_: "الاسم", "Nom", "Name";
+    name_optional: "الاسم (اختياري)", "Nom (facultatif)", "Name (optional)";
+    account: "الحساب", "Compte", "Account";
+    category: "النوع", "Type", "Category";
+    date: "التاريخ", "Date", "Date";
+    note: "ملاحظة", "Note", "Note";
+    from: "من", "De", "From";
+    to: "إلى", "À", "To";
+    paid_from: "دفعت من", "Payé avec", "Paid from";
+    into: "دخل إلى", "Reçu sur", "Into";
+    who: "الشخص", "Qui", "Who";
+    more_details: "يوم آخر أو ملاحظة", "Un autre jour, une note", "Another day, a note";
+    counts: "يحسب للادخار", "Compte pour l’épargne", "Counts for saving";
+    pay_back_by_optional: "الرجوع قبل يوم (اختياري)", "À rendre avant le (facultatif)", "Pay back by (optional)";
+    for_goal: "من أجل هدف", "Pour un objectif", "For a goal";
+    none: "لا شيء", "Aucun", "None";
+    quick: "أزرار سريعة", "Boutons rapides", "Quick buttons";
+    day: "اليوم", "Jour", "Day";
+
+    added: "تمت الإضافة", "Ajouté", "Added";
+    not_added: "لم تتم الإضافة", "Pas ajouté", "Not added";
+    saved: "تم الحفظ", "Enregistré", "Saved";
+    deleted: "تم الحذف", "Supprimé", "Deleted";
+    will_ask: "سنسألك في ذلك اليوم.", "On vous demandera ce jour-là.", "We will ask you on that day.";
+    the_same: "لم يتغير شيء.", "C’est pareil.", "It is the same.";
+
+    need_amount: "اكتب مبلغا، مثل 20 أو 12.50.", "Écrivez un montant, comme 20 ou 12,50.", "Type an amount, like 20 or 12.50.";
+    need_name: "اكتب الاسم.", "Écrivez un nom.", "Type a name.";
+    need_date: "اختر التاريخ.", "Choisissez une date.", "Choose a date.";
+    need_late_date: "اختر تاريخا بعد سنة 2000.", "Choisissez une date après l’an 2000.", "Choose a date after the year 2000.";
+    need_past_date: "اختر اليوم أو يوما قبله.", "Choisissez aujourd’hui ou un jour avant.", "Choose today or a day before.";
+    need_two_accounts: "اختر حسابين مختلفين.", "Choisissez deux comptes différents.", "Choose two different accounts.";
+    need_1_99: "اختر رقما من 1 إلى 99.", "Choisissez un nombre de 1 à 99.", "Choose a number from 1 to 99.";
+    need_0_100: "اكتب رقما من 0 إلى 100.", "Écrivez un nombre entier de 0 à 100.", "Type a whole number from 0 to 100.";
+    at_most_100: "الادخار والاستثمار معا لا يتجاوزان 100.", "Épargne et investissement ensemble : 100 au maximum.", "Saving and investing together can be 100 at most.";
+    goal_elsewhere: "هذا الهدف في حساب آخر.", "Cet objectif est sur un autre compte.", "This goal is in another account.";
+    goals_hold_more: "أهدافك فيها أكثر مما سيبقى في هذا الحساب. اختر الهدف الذي تأخذ منه.", "Vos objectifs contiennent plus que ce que ce compte aurait. Choisissez l’objectif d’où vient l’argent.", "Your goals hold more than that account would have. Choose the goal this money comes from.";
 }
-
-pub fn from_for(income: bool, account: &str, category: &str) -> String {
-    format!("{} {}, {category}", if income { "To" } else { "From" }, name(account))
-}
-
-pub const ADDED: &str = "Added";
-pub const NOT_ADDED: &str = "Not added";
-pub const SAVED: &str = "Saved";
-pub const DELETED: &str = "Deleted";
-pub const WILL_ASK: &str = "We will ask you on that day.";
-pub const THE_SAME: &str = "It is the same.";
-
-pub const NEED_AMOUNT: &str = "Type an amount, like 20 or 12.50.";
-pub const NEED_NAME: &str = "Type a name.";
-pub const NEED_DATE: &str = "Choose a date.";
-pub const NEED_LATE_DATE: &str = "Choose a date after the year 2000.";
-pub const NEED_PAST_DATE: &str = "Choose today or a day before.";
-pub const NEED_TWO_ACCOUNTS: &str = "Choose two different accounts.";
-pub const NEED_1_99: &str = "Choose a number from 1 to 99.";
-pub const NEED_0_100: &str = "Type a whole number from 0 to 100.";
-pub const AT_MOST_100: &str = "Saving and investing together can be 100 at most.";
-pub const GOAL_ELSEWHERE: &str = "This goal is in another account.";
-pub const GOALS_HOLD_MORE: &str = "Your goals hold more than that account would have. Choose the goal this money comes from.";
 
 // ---- the file ----
 
-pub fn not_saved(why: &str) -> String {
-    format!("This was not saved. {why}")
+words! {
+    not_open: "لم تفتح بياناتك", "Vos données ne se sont pas ouvertes", "Your data did not open";
+    not_open_more: "لم يتغير شيء ولم يحذف شيء. أغلق التطبيق وافتحه من جديد.", "Rien n’a été changé ni supprimé. Fermez l’app et ouvrez-la à nouveau.", "Nothing was changed or deleted. Close the app and open it again.";
 }
-pub const NOT_OPEN: &str = "Your data did not open";
-pub const NOT_OPEN_MORE: &str = "Nothing was changed or deleted. Close the app and open it again.";
+phrases! { not_saved_: "لم يتم الحفظ. {x}", "Ceci n’a pas été enregistré. {x}", "This was not saved. {x}"; }
+pub fn not_saved(why: &str) -> String {
+    not_saved_(&name(why), "")
+}
 
 // ---- bills ----
 
-pub const ADD_BILL: &str = "Add a bill";
-pub const BILL: &str = "Bill";
-pub const NO_BILLS: &str = "Add a bill or a subscription, like rent or internet. The app asks you on its day.";
-pub const ITS_DAY: &str = "Day";
-pub const REPEATS: &str = "Repeats";
-pub const EVERY_N: &str = "Every (number)";
-pub const REPEAT: [(&str, &str); 5] = [("month", "Every month"), ("", "Only once"), ("week", "Every week"), ("year", "Every year"), ("day", "Every day")];
+words! {
+    add_bill: "أضف فاتورة", "Ajouter une facture", "Add a bill";
+    bill: "فاتورة", "Facture", "Bill";
+    no_bills: "أضف فاتورة أو اشتراكا، مثل الكراء أو الإنترنت. التطبيق يسألك في يومها.", "Ajoutez une facture ou un abonnement, comme le loyer ou internet. L’app vous demande le jour venu.", "Add a bill or a subscription, like rent or internet. The app asks you on its day.";
+    none_left: "لا توجد فواتير باقية هذا الشهر.", "Plus aucune facture ce mois-ci.", "No bills left this month.";
+    not_paid: "لم تدفعها بعد", "Pas encore payées", "Not paid yet";
+    paid: "دفعتها", "Payées", "Paid";
+    later: "بعد هذا الشهر", "Après ce mois-ci", "After this month";
+    paid_it: "دفعتها", "Payée", "I paid it";
+    got_it: "وصلتني", "Reçu", "I got it";
+    its_day: "اليوم", "Jour", "Day";
+    repeats: "تتكرر", "Se répète", "Repeats";
+    every_n: "كل (عدد)", "Tous les (nombre)", "Every (number)";
+    every_month: "كل شهر", "Chaque mois", "Every month";
+    once: "مرة واحدة", "Une seule fois", "Only once";
+    every_week: "كل أسبوع", "Chaque semaine", "Every week";
+    every_year: "كل سنة", "Chaque année", "Every year";
+    every_day: "كل يوم", "Chaque jour", "Every day";
+}
+pub fn repeat() -> [(&'static str, &'static str); 5] {
+    [("month", every_month()), ("", once()), ("week", every_week()), ("year", every_year()), ("day", every_day())]
+}
 pub fn unit(u: Option<Unit>) -> &'static str {
     match u {
         None => "",
@@ -258,183 +410,252 @@ pub fn unit(u: Option<Unit>) -> &'static str {
 
 // ---- accounts and people ----
 
-pub const IN_ALL: &str = "dirhams in your accounts";
-pub const NEW_ACCOUNT: &str = "New account";
-pub const FOR_SAVING: &str = "Savings, not counted in what you can spend";
-pub const FOR_INVESTING: &str = "Investment, not counted in what you can spend";
-pub const BELOW_ZERO: &str = "Below zero. Open it to correct it.";
-pub const PEOPLE: &str = "People";
-pub const ENTRIES: &str = "Entries";
-pub const HISTORY: &str = "History";
-pub const NO_ENTRIES: &str = "Nothing here yet.";
-pub const NO_ACCOUNT: &str = "This account is not here any more.";
-pub const NO_PERSON: &str = "This person is not here any more.";
-pub const COUNT_CASH: &str = "Count your cash";
-pub const CORRECT: &str = "Correct the amount";
-pub const TYPE_VALUE: &str = "Type the value today";
-pub const HOW_MUCH_NOW: &str = "How much is there now?";
-pub const USE: &str = "Use";
-pub const USES: [(&str, &str); 3] = [("spend", "To spend"), ("save", "Savings"), ("invest", "Investment")];
-pub const IN_IT_NOW: &str = "What is in it now";
-pub const PUT_IN: &str = "Put in";
-pub const VALUE_NOW: &str = "Value now";
-pub const DIFFERENCE: &str = "Difference";
-pub const NOT_ASSIGNED: &str = "Not assigned to a goal";
+words! {
+    new_account: "حساب جديد", "Nouveau compte", "New account";
+    not_counted: "خارج المجموع", "Hors du total", "Not in the total";
+    below_zero: "تحت الصفر. افتحه لتصححه.", "Sous zéro. Ouvrez-le pour corriger.", "Below zero. Open it to correct it.";
+    entries: "المعاملات", "Opérations", "Transactions";
+    no_entries: "لا يوجد شيء هنا بعد.", "Rien ici pour le moment.", "Nothing here yet.";
+    no_account: "هذا الحساب لم يعد هنا.", "Ce compte n’est plus ici.", "This account is not here any more.";
+    no_person: "هذا الشخص لم يعد هنا.", "Cette personne n’est plus ici.", "This person is not here any more.";
+    count_cash: "عد الكاش", "Compter les espèces", "Count your cash";
+    correct: "تصحيح المبلغ", "Corriger le montant", "Correct the amount";
+    type_value: "اكتب قيمته اليوم", "Écrire la valeur du jour", "Type the value today";
+    how_much_now: "كم يوجد فيه الآن؟", "Combien y a-t-il maintenant ?", "How much is there now?";
+    use_: "لأجل", "Pour", "Use";
+    to_spend: "للصرف", "Dépenser", "To spend";
+    savings_word: "المدخرات", "Épargne", "Savings";
+    investment: "الاستثمار", "Placement", "Investment";
+    in_it_now: "ما يوجد فيه الآن", "Ce qu’il contient", "What is in it now";
+    put_in: "ما وضعت فيه", "Vous avez mis", "You put in";
+    worth: "يساوي الآن", "Vaut maintenant", "Worth now";
+    difference: "الفرق منذ البداية", "Différence depuis le début", "Difference since the start";
+    not_assigned: "غير مخصصة لهدف", "Sans objectif", "Not for a goal yet";
+    edit_account: "الاسم والنوع", "Nom et usage", "Name and use";
+    hide_account: "إخفاء الحساب", "Masquer ce compte", "Hide this account";
+    hidden: "مخفية", "Masqués", "Hidden";
+    show_again: "إظهار من جديد", "Afficher à nouveau", "Show again";
+    is_hidden: "هذا الحساب مخفي. معاملاته محفوظة.", "Il est masqué. Ses opérations sont gardées.", "It is hidden. Its transactions are kept.";
+    account_has_plans: "فاتورة أو هدف يستعمل هذا الحساب. غيره أولا.", "Une facture ou un objectif utilise ce compte. Changez-le d’abord.", "A bill or a goal uses this account. Change that first.";
+    account_is_last: "هذا هو الحساب الوحيد الذي تصرف منه.", "C’est votre seul compte pour dépenser.", "This is your only account to spend from.";
+    people_owe: "لك عند الناس", "On vous doit", "People owe you";
+    you_owe_all: "عليك للناس", "Vous devez", "You owe";
+    no_debts: "لا توجد ديون الآن.", "Aucune dette pour le moment.", "No debts right now.";
+    add_debt: "أضف سلفا", "Ajouter une dette", "Add a debt";
+    settled: "لا دين بينكما", "Vous êtes quittes", "You are even";
+    they_owe: "لك عنده", "Il vous est dû", "They owe you";
+    you_owe_one: "عليك له", "Vous lui devez", "You owe them";
+    history: "السجل", "Historique", "History";
+    net_worth: "كل ما تملك", "Tout ce que vous avez", "Net worth";
+    net_worth_is: "كل الحسابات، زائد ما لك عند الناس، ناقص ما عليك.", "Vos comptes, plus ce qu’on vous doit, moins ce que vous devez.", "Your accounts, plus what people owe you, minus what you owe.";
+}
+pub fn uses() -> [(&'static str, &'static str); 3] {
+    [("spend", to_spend()), ("save", savings_word()), ("invest", investment())]
+}
+phrases! {
+    typed_on_: "كتبتها يوم {x}", "Écrite le {x}", "You typed it on {x}";
+    owes_you_: "لك عند {x}", "{x} vous doit", "{x} owes you";
+    you_owe_: "عليك لـ {x}", "Vous devez à {x}", "You owe {x}";
+    pay_back_by_: "قبل يوم {x}", "Avant le {x}", "Pay back by {x}";
+    app_has_: "في التطبيق {x}. الفرق يحفظ كتصحيح.", "L’app a {x}. La différence est gardée comme correction.", "The app has {x}. The difference is saved as a correction.";
+    app_has_value_: "في التطبيق {x}. الفرق يحفظ كتغير في القيمة.", "L’app a {x}. La différence est gardée comme changement de valeur.", "The app has {x}. The difference is saved as a change of value.";
+    still_: "ما زال فيه {x}. انقلها أولا.", "Il contient encore {x}. Déplacez-les d’abord.", "There is still {x} in it. Move it first.";
+}
 pub fn typed_on(d: Day) -> String {
-    format!("You typed it on {}", day_month(d))
+    typed_on_(&day_month(d), "")
 }
-pub fn since_start(p: f64) -> String {
-    format!("{p:+.1}% since the start")
+pub fn percent(p: f64) -> String {
+    format!("\u{2066}{p:+.1}%\u{2069}")
 }
-pub fn debt(who: &str, c: Cents) -> String {
-    if c >= 0 { format!("{} owes you", name(who)) } else { format!("You owe {}", name(who)) }
+pub fn owes(who: &str, c: Cents) -> String {
+    if c >= 0 { owes_you_(&name(who), "") } else { you_owe_(&name(who), "") }
 }
-pub fn owes(c: Cents) -> &'static str {
-    match c {
-        0 => "You are even",
-        c if c > 0 => "dirhams they owe you",
-        _ => "dirhams you owe",
-    }
+pub fn owed(c: Cents) -> &'static str {
+    match c { 0 => settled(), c if c > 0 => they_owe(), _ => you_owe_one() }
 }
 pub fn pay_back_by(d: Day) -> String {
-    format!("Pay back by {}", day_month(d))
+    pay_back_by_(&day_month(d), "")
 }
 pub fn app_has(c: Cents, invest: bool) -> String {
-    format!("The app has {}. The difference is saved as a {}.", money(c), if invest { "change of value" } else { "correction" })
+    if invest { app_has_value_(&amount(c), "") } else { app_has_(&amount(c), "") }
 }
-
-pub const STARTED_WITH: &str = "What you had at the start";
-pub const EDIT_ACCOUNT: &str = "Name and use";
-pub const HIDE_ACCOUNT: &str = "Hide this account";
-pub const HIDDEN: &str = "Hidden";
-pub const SHOW_AGAIN: &str = "Show again";
-pub const IS_HIDDEN: &str = "It is hidden. Its entries are kept.";
-pub const ACCOUNT_HAS_PLANS: &str = "A bill or a goal uses this account. Change that first.";
-pub const ACCOUNT_IS_LAST: &str = "This is your only account to spend from.";
 pub fn account_has_money(c: Cents) -> String {
-    format!("There is still {} in it. Move it first.", money(c))
+    still_(&amount(c), "")
 }
 
-// ---- search ----
+// ---- transactions ----
 
-pub const SEARCH_FOR: &str = "A name, a note, a person or an amount";
-pub const FILTERS: &str = "Filters";
-pub const CLEAR: &str = "Clear the filters";
-pub const KIND: &str = "Kind";
-pub const ALL: &str = "All";
-pub const GROUPS: [(Group, &str); 5] = [(Group::Expense, "Expenses"), (Group::Income, "Income"), (Group::Move, "Moves"), (Group::Debt, "Debts"), (Group::Correction, "Corrections")];
-pub const NOT_FOUND: &str = "Nothing found.";
-pub const SHOW_MORE: &str = "Show more";
-pub fn found(n: usize, spent: Cents, came: Cents) -> String {
-    let mut s = format!("{n} {}", if n == 1 { "entry" } else { "entries" });
-    if spent > 0 {
-        s += &format!(", {} spent", money(spent));
+words! {
+    search: "ابحث في المعاملات", "Chercher une opération", "Search transactions";
+    filters: "تصفية", "Filtres", "Filters";
+    clear: "إزالة التصفية", "Effacer les filtres", "Clear the filters";
+    filter_all: "الكل", "Tout", "All";
+    not_found: "لم نجد شيئا.", "Rien trouvé.", "Nothing found.";
+    show_more: "عرض المزيد", "Afficher plus", "Show more";
+    all_days: "كل الأيام", "Tous les jours", "All days";
+    spent: "صرفت", "Dépensé", "Spent";
+    came: "دخل لك", "Reçu", "Income";
+    expenses: "المصاريف", "Dépenses", "Spending";
+    moves: "النقل", "Déplacements", "Moves";
+    corrections: "التصحيحات", "Corrections", "Corrections";
+}
+pub fn groups() -> [(Group, &'static str); 5] {
+    [(Group::Expense, expenses()), (Group::Income, income()), (Group::Move, moves()), (Group::Debt, debts()), (Group::Correction, corrections())]
+}
+phrases! {
+    spent_of_: "صرفت {x} من {y} دخلت لك هذا الشهر", "Vous avez dépensé {x} sur {y} reçus ce mois-ci", "You spent {x} of your {y} income this month";
+    left_pct_: "{x}% بقي", "{x} % restant", "{x}% left";
+}
+pub fn spent_of(c: Cents, of: Cents) -> String {
+    spent_of_(&amount(c), &amount(of))
+}
+pub fn left_pct(n: i64) -> String {
+    left_pct_(&n.to_string(), "")
+}
+pub fn found(n: usize) -> String {
+    match (lang(), n) {
+        (0, 1) => "معاملة واحدة".into(),
+        (0, 2) => "معاملتان".into(),
+        (0, 3..=10) => format!("{n} معاملات"),
+        (0, _) => format!("{n} معاملة"),
+        (1, _) => format!("{n} opération{}", if n == 1 { "" } else { "s" }),
+        _ => format!("{n} transaction{}", if n == 1 { "" } else { "s" }),
     }
-    if came > 0 {
-        s += &format!(", {} income", money(came));
-    }
-    s
 }
 
 // ---- categories ----
 
-pub const CATEGORIES: &str = "Categories";
-pub const NEW_CATEGORY: &str = "New category";
-pub const ADD_CATEGORY: &str = "Add a category";
-pub const HIDE: &str = "Hide";
-pub const NAME_TAKEN: &str = "There is already one with this name.";
-pub const FOR: &str = "For";
-pub const IS_EXPENSE: &str = "Expense";
-
-// ---- your months ----
-
-pub fn spent_in(m: u32) -> String {
-    format!("dirhams spent in {}", month_name(m))
+words! {
+    categories: "أنواع المصاريف والدخل", "Types de dépenses et revenus", "Categories";
+    new_category: "نوع جديد", "Nouveau type", "New category";
+    hide: "إخفاء", "Masquer", "Hide";
+    name_taken: "هذا الاسم موجود من قبل.", "Ce nom existe déjà.", "There is already one with this name.";
 }
-pub fn less_than(now: Cents, before: Cents, m: u32) -> String {
-    match before - now {
-        0 => format!("The same as in {}.", month_name(m)),
-        d if d > 0 => format!("{} less than in {}.", whole(d), month_name(m)),
-        d => format!("{} more than in {}.", whole(-d), month_name(m)),
-    }
-}
-pub fn in_month(m: u32, c: Cents) -> String {
-    format!("{}: {}", month_name(m), money(c))
-}
-pub const TAP_A_MONTH: &str = "Tap a month to see it.";
-pub const EXPENSES: &str = "Expenses";
-pub const IN_AND_OUT: &str = "In and out";
-pub const WHERE_IT_WENT: &str = "Where it went";
-pub const NOT_RECORDED: &str = "Not recorded";
-pub const NO_MONTH: &str = "Nothing to show yet. Add your first expense.";
-pub const ALL_TOGETHER: &str = "All together";
-pub const NET_WORTH: &str = "Net worth";
-pub const NET_WORTH_IS: &str = "Your accounts, plus what people owe you, minus what you owe";
 
-// ---- extras ----
+// ---- features ----
 
-pub const EXTRAS_ARE: &str = "Turn on only what you need. Turning one off keeps its data.";
-pub const SAVING: (&str, &str) = ("Saving", "Set aside a part of each income.");
-pub const INVESTING: (&str, &str) = ("Investing", "Put a part of each income in investments, and see if they grow.");
-pub const GOALS: (&str, &str) = ("Goals", "Save for one thing, like a laptop.");
-pub const BUDGETS: (&str, &str) = ("Budgets", "Set a limit for a category, like Food.");
-pub const FORECAST: (&str, &str) = ("End of month", "Guess how much will be left at the end of the month.");
-pub const LEFT_TO_SET_ASIDE: &str = "dirhams to set aside this month";
-pub const NEXT_INCOME: &str = "It starts with your next income. We will tell you how much to set aside.";
-pub const HOW_MUCH_ASIDE: &str = "How much of each income?";
-pub const ANOTHER: &str = "Another number, %";
-pub const OFF: &str = "Off";
+words! {
+    debts: "الديون", "Dettes", "Debts";
+    saving: "الادخار", "Épargne", "Saving";
+    investing: "الاستثمار", "Investissement", "Investing";
+    goals: "الأهداف", "Objectifs", "Goals";
+    budgets: "الميزانيات", "Budgets", "Budgets";
+    forecast: "توقع آخر الشهر", "Prévision du mois", "End of month";
+    reports: "التقارير", "Rapports", "Reports";
+    bills_sub: "يسألك في يوم الدفع ويحسب ما بقي لك بعدها.", "Vous demande le jour venu et calcule ce qui reste après.", "Asks you on the day and shows what is left after.";
+    debts_sub: "من عليه لك فلوس، ولمن عليك.", "Qui vous doit de l’argent, et à qui vous en devez.", "Who owes you money, and who you owe.";
+    saving_sub: "تختار نسبة من الدخل، ويقول لك كم تضع جانبا.", "Vous choisissez un % du revenu, l’app dit combien garder.", "You pick a % of your income, it says how much to keep.";
+    investing_sub: "كم وضعت، وكم تساوي الآن.", "Ce que vous avez mis, et ce que ça vaut.", "What you put in, and what it is worth now.";
+    goals_sub: "تجمع لشيء معين، مثل حاسوب.", "Vous gardez pour une chose précise, comme un ordinateur.", "You save for one thing, like a laptop.";
+    budgets_sub: "تحدد مبلغا للشهر لنوع من المصاريف.", "Vous fixez un montant par mois pour un type de dépense.", "You set a monthly amount for one kind of expense.";
+    forecast_sub: "كم سيبقى لك تقريبا في آخر الشهر.", "Ce qu’il restera à peu près à la fin du mois.", "About how much will be left at the end of the month.";
+    reports_sub: "أين ذهبت فلوسك في كل شهر.", "Où est parti l’argent, mois par mois.", "Where the money went, month by month.";
+    feature_note: "ما توقفه يختفي من التطبيق، وبياناته تبقى محفوظة.", "Ce que vous coupez disparaît, ses données restent.", "What you turn off disappears, its data stays.";
+
+    left_to_aside: "ضع جانبا هذا الشهر", "À mettre de côté ce mois-ci", "Set aside this month";
+    next_income: "يبدأ مع الدخل القادم. سنقول لك كم تضع جانبا.", "Cela commence avec votre prochain revenu. On vous dira combien mettre de côté.", "It starts with your next income. We will tell you how much to set aside.";
+    how_much_aside: "كم من كل دخل؟", "Combien de chaque revenu ?", "How much of each income?";
+    another: "رقم آخر، %", "Un autre nombre, %", "Another number, %";
+    off: "لا", "Non", "Off";
+    need_account: "تحتاج أولا إلى حساب له.", "Il faut d’abord un compte pour cela.", "You need an account for it first.";
+    add_goal: "أضف هدفا", "Ajouter un objectif", "Add a goal";
+    no_goals: "لماذا تجمع؟ أضف أول هدف.", "Vous gardez pour quoi ? Ajoutez un objectif.", "What are you saving for? Add a goal.";
+    goal: "هدف", "Objectif", "Goal";
+    target: "المبلغ الذي تريد جمعه", "Montant à atteindre", "Amount to reach";
+    by: "قبل يوم (اختياري)", "Avant le (facultatif)", "By (optional)";
+    add_budget: "أضف ميزانية", "Ajouter un budget", "Add a budget";
+    no_budgets: "حدد مبلغا للشهر لنوع من المصاريف.", "Fixez un montant par mois pour un type de dépense.", "Set a monthly amount for one kind of expense.";
+    budget: "ميزانية", "Budget", "Budget";
+    limit: "المبلغ في الشهر", "Montant par mois", "Amount for a month";
+    few_budgets: "ميزانية واحدة إلى ثلاث تكفي غالبا.", "Un à trois budgets suffisent d’habitude.", "One to three budgets usually work better.";
+}
+phrases! {
+    done_of_: "وضعت {x} من {y}", "{x} sur {y} déjà fait", "{x} of {y} done";
+    of_: "{x} من {y}", "{x} sur {y}", "{x} of {y}";
+    left_of_: "باقي {x} من {y}", "reste {x} sur {y}", "{x} left of {y}";
+    over_of_: "زدت {x} على {y}", "{x} de plus que {y}", "{x} over {y}";
+    each_month_: "{x} كل شهر حتى {y}", "{x} par mois jusqu’au {y}", "{x} a month until {y}";
+    guess_for_: "يوم {x} سيبقى لك تقريبا", "Le {x}, il vous restera environ", "On {x} you will have about";
+    between_amounts_: "بين {x} و {y}", "entre {x} et {y}", "between {x} and {y}";
+    a_day_: "تصرف عادة حوالي {x} في اليوم، وفواتيرك محسوبة.", "Vous dépensez environ {x} par jour, et vos factures sont comptées.", "You spend about {x} a day, and your bills are counted.";
+    run_out_: "قد تنتهي فلوسك حوالي {x}.", "Vous pourriez manquer d’argent vers le {x}.", "You may run out around {x}.";
+    more_days_: "بعد {x} من التسجيل يمكننا أن نتوقع.", "Encore {x} et on pourra estimer.", "{x} more and we can guess.";
+    spent_in_: "صرفت في {x}", "Dépensé en {x}", "Spent in {x}";
+    less_: "{x} أقل من {y}", "{x} de moins qu’en {y}", "{x} less than in {y}";
+    more_: "{x} أكثر من {y}", "{x} de plus qu’en {y}", "{x} more than in {y}";
+    same_: "مثل {x}", "Comme en {x}", "The same as in {x}";
+}
 pub fn done_of(done: Cents, target: Cents) -> String {
-    format!("{} of {} done this month", money(done), money(target))
+    done_of_(&amount(done), &amount(target))
 }
-pub const NO_SAVINGS: &str = "You need an account for it first.";
-pub const ADD_GOAL: &str = "Add a goal";
-pub const GOAL: &str = "Goal";
-pub const TARGET: &str = "How much you need";
-pub const BY: &str = "By (optional)";
-pub const ADD_BUDGET: &str = "Add a budget";
-pub const BUDGET: &str = "Budget";
-pub const LIMIT: &str = "Limit for a month";
-pub const FEW_BUDGETS: &str = "One to three budgets usually work better.";
 pub fn of(a: Cents, b: Cents) -> String {
-    format!("{} of {}", money(a), money(b))
+    of_(&num(a), &amount(b))
 }
-pub fn left(c: Cents) -> String {
-    if c >= 0 { format!("{} left", money(c)) } else { format!("{} over", money(-c)) }
+pub fn left_of(left: Cents, all: Cents) -> String {
+    if left < 0 { over_of_(&num(-left), &amount(all)) } else { left_of_(&num(left), &amount(all)) }
 }
 pub fn each_month(c: Cents, until: Day) -> String {
-    format!("{} a month until {}", money(c), day_month(until))
+    each_month_(&amount(c), &day_month(until))
 }
 pub fn guess_for(to: Day) -> String {
-    format!("On {} you will probably have", day_month(to))
+    guess_for_(&day_month(to), "")
 }
+/// Two whole amounts.
 pub fn between(a: Cents, b: Cents) -> String {
-    format!("{} to {}", whole(a), whole(b))
+    between_amounts_(&format!("\u{2066}{}\u{2069}", num(a)), &format!("\u{2066}{}\u{2069}", num(b)))
 }
 pub fn about_a_day(c: Cents) -> String {
-    format!("You spend about {} a day, and your bills are counted.", whole(c))
+    a_day_(&amount(c / 100 * 100), "")
 }
 pub fn run_out(d: Day) -> String {
-    format!("You may run out around {}.", day_month(d))
+    run_out_(&day_month(d), "")
 }
 pub fn more_days(n: i32) -> String {
-    format!("{n} more {} and we can guess.", if n == 1 { "day" } else { "days" })
+    more_days_(&days(n), "")
+}
+pub fn spent_in(m: u32) -> String {
+    spent_in_(MONTHS[lang()][m as usize - 1], "")
+}
+pub fn less_than(now: Cents, before: Cents, m: u32) -> String {
+    let month = MONTHS[lang()][m as usize - 1];
+    match before - now {
+        0 => same_(month, ""),
+        d if d > 0 => less_(&amount(d), month),
+        d => more_(&amount(-d), month),
+    }
 }
 
-// ---- settings ----
+// ---- reports ----
 
-pub const REMIND: &str = "Remind me before a bill";
-pub const REMINDERS: [(u32, &str); 3] = [(1, "1 day before"), (2, "2 days before"), (0, "Off")];
-pub const QUICK: &str = "Quick buttons";
-pub const USUAL_AMOUNT: &str = "Usual amount";
-pub const ADD_BUTTON: &str = "Add a button";
-pub const THE_AGREEMENT: &str = "The agreement";
-pub fn agreed_on(d: Day) -> String {
-    format!("You agreed on {}", day_month(d))
+words! {
+    not_recorded: "غير مسجل", "Non noté", "Not recorded";
+    in_and_out: "الدخل والمصاريف", "Revenus et dépenses", "Income and spending";
+    kept: "بقي من دخل الشهر", "Gardé du mois", "Kept from the month";
+    later_reports: "ملفات PDF و Excel تأتي في الخطوات القادمة.", "Les fichiers PDF et Excel arrivent dans les prochaines étapes.", "PDF and Excel files come in the next steps.";
 }
+
+// ---- system settings ----
+
+words! {
+    language: "اللغة", "Langue", "Language";
+    currency_: "العملة", "Devise", "Currency";
+    look: "المظهر", "Apparence", "Look";
+    purple: "بنفسجي", "Violet", "Purple";
+    navy: "أزرق ليلي", "Bleu nuit", "Navy";
+    green: "أخضر", "Vert", "Green";
+    brightness: "الإضاءة", "Luminosité", "Light or dark";
+    auto: "مثل الجهاز", "Comme l’appareil", "Like the device";
+    light: "فاتح", "Clair", "Light";
+    dark: "داكن", "Sombre", "Dark";
+    month_start: "يبدأ الشهر يوم", "Le mois commence le", "Month starts on day";
+    remind: "ذكرني بالفاتورة قبل", "Rappel avant une facture", "Remind me before a bill";
+    day_1: "يوم", "1 jour", "1 day";
+    day_2: "يومين", "2 jours", "2 days";
+    usual_amount: "المبلغ المعتاد", "Montant habituel", "Usual amount";
+    add_button: "أضف زرا", "Ajouter un bouton", "Add a button";
+    later_settings: "المزامنة والنسخة الاحتياطية وكلمة السر والإشعارات تأتي في الخطوات القادمة.", "Synchro, sauvegarde, mot de passe et notifications arrivent dans les prochaines étapes.", "Sync, backup, password and notifications come in the next steps.";
+}
+phrases! { delete_this_: "حذف {x}", "Supprimer {x}", "Delete {x}"; }
 pub fn delete_this(s: &str) -> String {
-    format!("Delete {s}")
+    delete_this_(s, "")
 }
-pub const LATER_SETTINGS: &str = "Devices and sync, backup and password come in the next steps.";
-pub const LATER_REPORTS: &str = "PDF and Excel reports come in the next steps.";
-pub const EXAMPLES_ARE: &str = "These numbers are examples. What you add here is not kept.";

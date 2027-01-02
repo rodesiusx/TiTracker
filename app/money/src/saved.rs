@@ -14,7 +14,10 @@ pub struct Quick {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
-    pub extras: Vec<String>,
+    /// The ones that are on.
+    pub features: Vec<String>,
+    /// 0 is the dirham, 1 the euro, 2 the dollar. Only the sign, nothing is converted.
+    pub currency: usize,
     /// Days before a bill, 0 is off.
     pub reminder: u32,
     pub quick: Vec<Quick>,
@@ -24,7 +27,12 @@ pub struct Settings {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Device {
     pub agreed: Option<Day>,
-    pub knows_rose: bool,
+    /// "navy" or "green". `None` is purple.
+    pub look: Option<String>,
+    /// `None` follows the device.
+    pub dark: Option<bool>,
+    /// "ar", "fr" or "en". `None` follows the device.
+    pub lang: Option<String>,
 }
 
 /// Everything the app keeps.
@@ -61,7 +69,7 @@ impl Default for Saved {
                 entries: vec![], rules: vec![], answers: vec![], people: vec![], write_offs: vec![], goals: vec![], budgets: vec![], rates: vec![],
                 categories: categories.map(|n| Category { id: n.to_lowercase(), name: n.into(), income: n == "Salary", archived: false }).into(),
             },
-            settings: Settings { extras: vec![], reminder: 1, quick: quick.map(|(n, a, c)| Quick { name: n.into(), amount: a * 100, category: c.into() }).into() },
+            settings: Settings { features: vec!["bills".into(), "debts".into()], currency: 0, reminder: 1, quick: quick.map(|(n, a, c)| Quick { name: n.into(), amount: a * 100, category: c.into() }).into() },
             device: Device::default(),
         }
     }
@@ -104,6 +112,8 @@ impl Saved {
         for r in rows {
             let Some(data) = r.data else { continue };
             match r.kind.as_str() {
+                // Its old name, when bills and debts were always on.
+                "setting" if r.id == "extras" => if let (Value::Array(old), Some(Value::Array(new))) = (data, settings.get_mut("features")) { new.extend(old) },
                 "setting" if book.contains_key(&r.id) => drop(book.insert(r.id, data)),
                 "setting" => drop(settings.insert(r.id, data)),
                 "device" => drop(device.insert(r.id, data)),

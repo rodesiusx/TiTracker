@@ -35,7 +35,7 @@ fn everything_comes_back() {
     b.goals.push(Goal { id: "g".into(), name: "Laptop".into(), target: 9, date: None, account: "a".into() });
     b.budgets.push(Budget { category: "food".into(), amount: 3 });
     b.rates = vec![Rate { from: day, save: 10, invest: 5 }];
-    x.settings.extras = vec!["saving".into()];
+    x.settings.features = vec!["saving".into()];
     x.device.agreed = Some(day);
     write(&mut s, &mut kept, &x);
     drop(s);

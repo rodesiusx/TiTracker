@@ -61,32 +61,23 @@ fn example() -> Book {
 #[test]
 fn worked_table() {
     let b = example();
-    // day, spendable, planned, debts, to set aside, free, spent, per day, kept
-    for (n, spendable, planned, debts, aside, free, spent, per_day, kept) in [
-        (1, 345_300, 39_900, 0, 30_000, 275_400, 4_700, 9_035, 0.480),
-        (2, 315_300, 39_900, 0, 0, 275_400, 0, 9_180, 1.0),
-        (5, 290_400, 15_000, 0, 0, 275_400, 0, 10_200, 1.0),
-        (6, 260_400, 15_000, 0, 0, 245_400, 0, 9_438, 1.0),
-        (7, 248_400, 15_000, 0, 0, 233_400, 12_000, 9_816, -0.222),
-        (8, 268_400, 15_000, 20_000, 0, 233_400, 0, 9_725, 1.0),
-        (10, 278_400, 15_000, 20_000, 0, 243_400, 0, 11_063, 1.0),
+    // day, spendable, planned, debts, to set aside, free, spent
+    for (n, spendable, planned, debts, aside, free, spent) in [
+        (1, 345_300, 39_900, 0, 30_000, 275_400, 4_700),
+        (2, 315_300, 39_900, 0, 0, 275_400, 0),
+        (5, 290_400, 15_000, 0, 0, 275_400, 0),
+        (6, 260_400, 15_000, 0, 0, 245_400, 0),
+        (7, 248_400, 15_000, 0, 0, 233_400, 12_000),
+        (8, 268_400, 15_000, 20_000, 0, 233_400, 0),
+        (10, 278_400, 15_000, 20_000, 0, 243_400, 0),
     ] {
         let v = b.day(jan(n));
-        assert_eq!((v.spendable, v.planned_left, v.debts_due, v.reserved, v.free, v.everyday, v.allowance),
-            (spendable, planned, debts, aside, free, spent, per_day), "{n} January");
-        assert!((v.kept - kept).abs() < 0.0006, "{n} January: kept {}", v.kept);
+        assert_eq!((v.spendable, v.planned_left, v.debts_due, v.reserved, v.free, b.everyday(jan(n))),
+            (spendable, planned, debts, aside, free, spent), "{n} January");
     }
     assert_eq!(b.person("ahmed", jan(10)), 20_000);
     assert_eq!(b.person("sara", jan(10)), -20_000);
     assert_eq!(b.net_worth(jan(10)), 458_400);
-}
-
-#[test]
-fn one_more_expense_folds_the_petal() {
-    let mut b = example();
-    b.entries.push(Entry::new(Kind::Expense, 30_000, jan(10), "bank", ""));
-    let v = b.day(jan(10));
-    assert_eq!((v.free, v.allowance, v.kept), (213_400, 11_063, -0.5));
 }
 
 #[test]
@@ -109,7 +100,7 @@ fn little_money() {
     let v = with_bill(24_000).day(jan(4));
     assert_eq!((v.save.target, v.invest.target, v.reserved, v.free, v.danger()), (2_000, 1_000, 1_000, 0, 0));
     let v = with_bill(30_000).day(jan(4));
-    assert_eq!((v.reserved, v.free, v.danger(), v.allowance), (0, -5_000, 5_000, 0));
+    assert_eq!((v.reserved, v.free, v.danger()), (0, -5_000, 5_000));
 }
 
 #[test]
@@ -238,9 +229,8 @@ fn same_as_reference() {
             let date = day(&w["date"]).unwrap();
             let v = b.day(date);
             let want = |k: &str| w[k].as_i64().unwrap();
-            assert_eq!((v.spendable, v.planned_left, v.debts_due, v.reserved, v.free, v.everyday, v.allowance, b.net_worth(date)),
-                (want("spendable"), want("plannedLeft"), want("debtsDue"), want("reserved"), want("free"), want("everyday"), want("allowance"), want("net")), "book {i}, {date}");
-            assert!((v.kept - w["kept"].as_f64().unwrap()).abs() < 1e-12);
+            assert_eq!((v.spendable, v.planned_left, v.debts_due, v.reserved, v.free, b.everyday(date), b.net_worth(date)),
+                (want("spendable"), want("plannedLeft"), want("debtsDue"), want("reserved"), want("free"), want("everyday"), want("net")), "book {i}, {date}");
         }
         // The reference counts from 3 January even when that day has no entry. Here every book has one.
         let Forecast::Ready { per_day, middle, low, high, .. } = b.forecast(d("2026-03-12")) else { panic!() };
@@ -256,36 +246,6 @@ fn moves_change_nothing() {
     let (total, net) = (b.total(jan(31)), b.net_worth(jan(31)));
     b.entries.push(moved(77_777, jan(12), "fund"));
     assert_eq!((b.total(jan(31)), b.net_worth(jan(31))), (total, net));
-}
-
-#[test]
-fn rose_matches_reference() {
-    let cases: Vec<Value> = serde_json::from_str(include_str!("data/rose.json")).unwrap();
-    for c in &cases {
-        let kept: Vec<Option<f64>> = c["kept"].as_array().unwrap().iter().map(Value::as_f64).collect();
-        let n = |k: &str| c[k].as_u64().unwrap() as usize;
-        let r = rose(&kept, n("month") as u32, n("lines"), n("steps"));
-        for (line, want) in r.lines.iter().zip(c["paths"].as_array().unwrap()) {
-            for (path, range) in [("past", r.first..=r.last), ("future", r.last..=n("steps"))] {
-                let path = want[path].as_str().unwrap();
-                if path.is_empty() { continue; }
-                let want: Vec<f64> = path.replace(['M', 'L'], " ").split_whitespace().map(|x| x.parse().unwrap()).collect();
-                let got: Vec<f64> = line.points[range].iter().flat_map(|p| [p.0, p.1]).collect();
-                assert_eq!(got.len(), want.len());
-                assert!(got.iter().zip(&want).all(|(a, b)| (a - b).abs() < 0.000051));
-            }
-        }
-    }
-}
-
-#[test]
-fn rose_starts_at_the_first_record() {
-    let mut kept = vec![None; 30];
-    kept[9..15].fill(Some(1.0)); // started on the 10th, today is the 15th
-    let r = rose(&kept, 1, 2, 300);
-    assert_eq!((r.first, r.last), (90, 150));
-    let r = rose(&vec![None; 31], 1, 2, 310);
-    assert_eq!((r.first, r.last), (0, 0));
 }
 
 #[test]
@@ -320,4 +280,13 @@ fn hide_an_account() {
     assert_eq!(b.in_use("cash", today), None);
     b.rules.push(Rule { id: "r".into(), income: false, name: "Rent".into(), amount: 5, account: "cash".into(), category: None, unit: Some(Unit::Month), every: 1, start: today, end: None, counts: false, made_on: today });
     assert_eq!(b.in_use("cash", today), Some(InUse::Plans));
+}
+
+#[test]
+fn settings_of_the_first_files() {
+    use money::saved::{Row, Saved};
+    let row = |kind: &str, id: &str, data: Value| Row { kind: kind.into(), id: id.into(), data: Some(data) };
+    let s = Saved::from_rows(vec![row("setting", "extras", serde_json::json!(["goals"])), row("device", "knows_rose", true.into())]).unwrap();
+    assert_eq!(s.settings.features, ["bills", "debts", "goals"]);
+    assert_eq!((s.settings.currency, s.device.look), (0, None));
 }

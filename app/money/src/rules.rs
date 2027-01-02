@@ -31,7 +31,7 @@ pub struct Aside {
     pub left: Cents,
 }
 
-/// Everything the Month screen needs for one day.
+/// What is there on one day, and what it is already for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DayView {
     pub date: Day,
@@ -45,19 +45,11 @@ pub struct DayView {
     pub invest: Aside,
     pub reserved: Cents,
     pub free: Cents,
-    pub everyday: Cents,
-    pub days_left: i32,
-    pub allowance: Cents,
-    /// 1 is nothing spent, 0 is the whole allowance, below 0 is over.
-    pub kept: f64,
 }
 
 impl DayView {
     pub fn danger(&self) -> Cents {
         (-self.free).max(0)
-    }
-    pub fn left_today(&self) -> Cents {
-        self.allowance - self.everyday
     }
 }
 
@@ -119,6 +111,10 @@ impl Book {
     pub fn balance(&self, id: &str, date: Day) -> Cents {
         let opening = self.account(id).map_or(0, |a| a.opening);
         opening + self.entries.iter().filter(|e| e.date <= date).map(|e| effect(e, id)).sum::<Cents>()
+    }
+    /// In the accounts to spend from.
+    pub fn spendable(&self, date: Day) -> Cents {
+        self.accounts.iter().filter(|a| a.usage == Use::Spend).map(|a| self.balance(&a.id, date)).sum()
     }
     pub fn total(&self, date: Day) -> Cents {
         self.accounts.iter().map(|a| self.balance(&a.id, date)).sum()
@@ -208,14 +204,9 @@ impl Book {
 
     pub fn day(&self, date: Day) -> DayView {
         let period = date.period(self.start_day);
-        self.day_with(date, &self.occurrences(period.to))
-    }
-
-    fn day_with(&self, date: Day, planned: &[Occurrence]) -> DayView {
-        let period = date.period(self.start_day);
-        let spendable: Cents = self.accounts.iter().filter(|a| a.usage == Use::Spend).map(|a| self.balance(&a.id, date)).sum();
-        let planned_left: Cents = planned.iter()
-            .filter(|o| !o.income && o.due <= period.to && o.made_on <= date && o.settled_on.is_none_or(|s| s > date))
+        let spendable = self.spendable(date);
+        let planned_left: Cents = self.occurrences(period.to).iter()
+            .filter(|o| !o.income && o.made_on <= date && o.settled_on.is_none_or(|s| s > date))
             .map(|o| o.amount).sum();
         let (mut debts_due, mut borrowed) = (0, 0);
         for p in &self.people {
@@ -228,27 +219,11 @@ impl Book {
         let room = spendable - planned_left - debts_due;
         let reserved = (save.left + invest.left).min(room).max(0);
         let free = room - reserved;
-        let everyday = self.everyday(date);
-        let days_left = period.to.0 - date.0 + 1;
-        let allowance = (free + everyday).div_euclid(days_left as Cents).max(0);
-        let kept = match (allowance, everyday) {
-            (0, 0) => 1.0,
-            (0, _) => -0.5,
-            _ => (1.0 - everyday as f64 / allowance as f64).max(-0.5),
-        };
-        DayView { date, period, spendable, planned_left, debts_due, borrowed, save, invest, reserved, free, everyday, days_left, allowance, kept }
+        DayView { date, period, spendable, planned_left, debts_due, borrowed, save, invest, reserved, free }
     }
 
     pub fn first_day(&self) -> Option<Day> {
         self.entries.iter().map(|e| e.date).min()
-    }
-
-    /// One number per day of the month that holds `date`. `None` is not yet, or before the first record.
-    pub fn petals(&self, date: Day, today: Day) -> Vec<Option<f64>> {
-        let p = date.period(self.start_day);
-        let Some(first) = self.first_day() else { return p.days().map(|_| None).collect() };
-        let planned = self.occurrences(p.to);
-        p.days().map(|d| (first <= d && d <= today).then(|| self.day_with(d, &planned).kept)).collect()
     }
 
     /// End of the month. The average counts everyday spending only, planned items come on their own date.

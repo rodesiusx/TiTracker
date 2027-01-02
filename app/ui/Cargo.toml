@@ -14,4 +14,4 @@ console_error_panic_hook = "0.1"
 
 [dependencies.web-sys]
 version = "0.3"
-features = ["CanvasRenderingContext2d", "Crypto", "CssStyleDeclaration", "Document", "DomRect", "Element", "EventTarget", "History", "HtmlCanvasElement", "HtmlDialogElement", "HtmlElement", "Location", "MediaQueryList", "Node", "PointerEvent", "VisibilityState", "Window"]
+features = ["Crypto", "CssStyleDeclaration", "Document", "Element", "EventTarget", "History", "HtmlDialogElement", "HtmlElement", "Location", "MediaQueryList", "Navigator", "Node", "VisibilityState", "Window"]
