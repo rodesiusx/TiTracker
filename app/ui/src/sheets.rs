@@ -89,8 +89,21 @@ fn big_amount(value: Text) -> AnyView {
     let app = app();
     view! { <label class="amt"><input class="amount" type="text" inputmode=move || if app.wide() { "decimal" } else { "none" } autocomplete="off" autofocus placeholder="0" dir="ltr" aria-label=w::amount_() prop:value=value on:input=typed(value)/><i>{w::cur()}</i></label> }.into_any()
 }
+///
+/// They go away while the keyboard of the phone writes in another field, and come back with the amount.
+/// Not on blur: a button that moves under the finger would be missed.
 fn keys(value: Text) -> AnyView {
     let app = app();
+    let away = RwSignal::new(false);
+    let listener = window_event_listener(leptos::ev::focusin, move |e| {
+        let Some(e) = e.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else { return };
+        if e.matches(".amount").unwrap_or(false) {
+            away.set(false);
+        } else if e.matches("dialog input.in:not([type=date])").unwrap_or(false) {
+            away.set(true);
+        }
+    });
+    on_cleanup(move || listener.remove());
     let press = move |k: &'static str| value.update(|v| match k {
         "del" => drop(v.pop()),
         "." if v.contains(['.', ',']) => (),
@@ -102,7 +115,7 @@ fn keys(value: Text) -> AnyView {
             v.push_str(k);
         }
     });
-    (move || (!app.wide()).then(|| view! {
+    (move || (!app.wide() && !away.get()).then(|| view! {
         <div class="pad" dir="ltr">{["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "del"].map(|k| view! {
             <button type="button" aria-label=if k == "del" { w::delete() } else { k } on:click=move |_| press(k)>{if k == "del" { icon("erase", "") } else { k.into_any() }}</button>
         }).collect_view()}</div>

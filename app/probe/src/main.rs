@@ -207,6 +207,9 @@ fn main() {
         app.touch("//dialog//input[@list='names']");
         app.write(NAME);
         app.shot("typing");
+        // The name must stand above Save while the keyboard is open.
+        let (name, save) = (app.wait("//dialog//input[@list='names']").1, app.wait(SAVE).1);
+        assert!(name + 40.0 < save, "the name is under Save");
         app.touch(SAVE);
         app.see(&row);
         app.see("//section[@class='bal']//bdi[text()='2,953']");

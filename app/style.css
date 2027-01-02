@@ -57,7 +57,7 @@ h1, h2, h3 { font-weight: 600; text-wrap: balance; }
 h2 { font-size: 1.0625rem; }
 h3 { font-size: 0.9375rem; color: var(--mut); margin-top: 4px; }
 i { font-style: normal; }
-.m, .big, .leg b, .bars b { font-variant-numeric: tabular-nums; }
+.list .m, .leg .m, .leg b { font-variant-numeric: tabular-nums; }
 
 .shell { height: 100%; display: flex; flex-direction: column-reverse; }
 main { flex: 1; min-height: 0; overflow: auto; padding: var(--pad); display: flex; flex-direction: column; gap: 14px; scrollbar-width: none; isolation: isolate; }
@@ -144,7 +144,7 @@ small { font-size: 0.8125rem; color: var(--mut); }
 .dark .ti { color: color-mix(in srgb, var(--c) 72%, #fff); background: color-mix(in srgb, var(--c) 28%, var(--card)); }
 .c .row { min-height: 52px; }
 .c .ti { width: 38px; height: 38px; }
-.lk { min-height: 48px; padding: 0 2px; font-size: 0.875rem; color: var(--link); font-weight: 500; display: inline-flex; align-items: center; align-self: start; flex: none; }
+.lk { min-width: 48px; min-height: 48px; padding: 0 2px; font-size: 0.875rem; color: var(--link); font-weight: 500; display: inline-flex; align-items: center; align-self: start; flex: none; }
 .sm, .add { min-height: 48px; padding: 6px 14px; border-radius: var(--r); font-weight: 600; text-align: center; }
 .sm { border: 1.5px solid var(--acc); color: var(--link); font-size: 0.875rem; }
 .add { display: flex; align-items: center; justify-content: center; gap: 8px; padding-inline: 20px; background: var(--hot); color: var(--onhot); flex: none; }
@@ -181,7 +181,7 @@ small { font-size: 0.8125rem; color: var(--mut); }
 .bal h2 { font-size: 0.9375rem; font-weight: 400; }
 .bal .big { --s: 2.5rem; }
 .bal small { color: inherit; opacity: .88; display: block; }
-.facts { display: flex; flex-wrap: wrap; gap: 8px 26px; margin-top: auto; padding-top: 14px; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: auto; padding-top: 14px; }
 .facts .m { font-size: 1rem; }
 .facts .lk { color: inherit; text-decoration: underline; text-underline-offset: 4px; }
 .facts button { min-height: 48px; display: flex; flex-direction: column; align-items: flex-start; }
@@ -218,8 +218,8 @@ small { font-size: 0.8125rem; color: var(--mut); }
 .leg i:first-child { width: 12px; height: 12px; border-radius: 50%; flex: none; }
 .leg li > span:not(.m) { flex: 1; }
 .leg b { font-weight: 600; min-width: 38px; text-align: end; }
-.p .fp .pw { flex-direction: column; align-items: stretch; }
-.p .fp .pie { align-self: center; width: 190px; height: 190px; }
+.p .pw { flex-direction: column; align-items: stretch; }
+.p .pie { align-self: center; width: 190px; height: 190px; }
 
 .r { display: flex; gap: 18px; align-items: stretch; }
 .r > * { flex: 1 1 0; }
@@ -333,7 +333,7 @@ small { font-size: 0.8125rem; color: var(--mut); }
 dialog { border: 0; background: none; color: inherit; width: 100%; max-width: 620px; max-height: 100%; margin: auto auto 0; overflow: hidden; display: flex; }
 dialog:not([open]) { display: none; }
 dialog::backdrop { background: rgb(10 10 25 / .5); }
-.sheet { width: 100%; overflow: auto; background: var(--sh); padding: 8px var(--pad) 0; display: flex; flex-direction: column; gap: 10px; border-radius: 24px 24px 0 0; scrollbar-width: thin; }
+.sheet { width: 100%; overflow: auto; scroll-padding-bottom: 80px; background: var(--sh); padding: 8px var(--pad) 0; display: flex; flex-direction: column; gap: 10px; border-radius: 24px 24px 0 0; scrollbar-width: thin; }
 .sheet > :last-child:not(form) { padding-bottom: 20px; }
 .c dialog { max-width: 470px; margin: auto; max-height: 94%; }
 .c .sheet { border-radius: 24px; padding: 18px 24px 0; gap: 14px; }
@@ -341,7 +341,7 @@ dialog::backdrop { background: rgb(10 10 25 / .5); }
 .p .sheet form { gap: 6px; }
 .sheet .head { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .sheet .head h2 { flex: 1; font-size: 1.1875rem; }
-.sheet .head .lk { align-self: center; }
+.sheet .head .lk { align-self: center; justify-content: end; }
 .sv { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 6px; background: var(--sh); padding: 6px 0 14px; text-align: center; }
 .c .sv { padding-bottom: 22px; }
 .amt { display: flex; align-items: baseline; justify-content: center; gap: 8px; border-radius: var(--r); padding: 4px; background: var(--soft); }
@@ -352,7 +352,7 @@ dialog::backdrop { background: rgb(10 10 25 / .5); }
 .in { width: 100%; min-height: 48px; border: 1.5px solid var(--line); border-radius: var(--r); padding: 0 12px; background: var(--sh); }
 .line2 { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: center; }
 .line2 > .seg, .line2 > .field { flex: 1 1 120px; flex-wrap: nowrap; }
-.line2 > .lk { align-self: center; }
+.line2 > .lk { align-self: center; flex: 0 1 auto; white-space: normal; }
 .in.off { opacity: .6; text-decoration: line-through; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field > span { font-size: 0.8125rem; color: var(--mut); }
