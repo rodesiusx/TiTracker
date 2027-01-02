@@ -24,6 +24,7 @@ fn adb(args: &[&str]) -> Vec<u8> {
     Command::new("adb").args(args).output().expect("adb").stdout
 }
 
+/// The page of the app, not the empty one that stands there for a moment before it.
 fn page(port: &str) -> Option<String> {
     let mut s = TcpStream::connect(format!("127.0.0.1:{port}")).ok()?;
     s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
@@ -32,7 +33,7 @@ fn page(port: &str) -> Option<String> {
     let _ = s.read_to_end(&mut text);
     let text = String::from_utf8_lossy(&text);
     let list: Value = serde_json::from_str(&text[text.find('[')?..=text.rfind(']')?]).ok()?;
-    let page = list.as_array()?.iter().find(|p| p["type"] == "page")?;
+    let page = list.as_array()?.iter().find(|p| p["type"] == "page" && p["url"].as_str().is_some_and(|u| u.contains("tauri.localhost")))?;
     page["webSocketDebuggerUrl"].as_str().map(String::from)
 }
 
@@ -178,6 +179,11 @@ fn main() {
     let [_, step, port, folder] = a.as_slice() else { panic!("probe first|again <port> <folder>") };
     std::fs::create_dir_all(folder).expect("folder");
     let mut app = App::connect(port, folder);
+    let start = Instant::now();
+    while app.ask("Runtime.evaluate", json!({ "expression": "document.readyState" })).expect("page")["result"]["value"] != "complete" {
+        assert!(start.elapsed() < Duration::from_secs(60), "the page did not load");
+        sleep(Duration::from_millis(200));
+    }
     app.ask("DOM.enable", json!({})).expect("DOM");
     let row = format!("//main//*[contains(text(),'{NAME}')]");
     let phone = app.density.is_some();
